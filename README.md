@@ -15,11 +15,12 @@ Download `badsector-gui.exe` from
 [Releases](../../releases) (sources in this repo build the CLI by default; GUI is the `gui` feature).
 
 1. Run as Administrator (the app has a button for that if rights are missing).
-2. **Step 1. Disks** — pick a disk, see its health, adjust partition sizes.
+2. **Step 1. Disks** — pick a disk and see its health (SMART) and drive kind.
 3. **Step 2. Scan** — find bad sectors (optionally with a safety margin), view the
    distribution map and the list of bad zones.
-4. **Step 3. Partition plan** — layout is built automatically around bad zones;
-   fine-tune sizes with sliders and check the GPT preview.
+4. **Step 3. Partition plan** — the layout is built automatically around bad zones;
+   two plan settings are yours (safety margin around bad zones, minimum partition
+   size), and the GPT preview shows the resulting scheme.
 5. **Step 4. Apply** — tick the backup checkbox, type `YES`, press Apply.
    The program writes GPT and tells you what to do next.
 
