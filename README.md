@@ -11,7 +11,7 @@ Windows GUI + CLI; Linux CLI.
 
 ## GUI (the main way to use it)
 
-Download `badsector-gui.exe` and the vendor bundle from
+Download `badsector-gui.exe` from
 [Releases](../../releases) (sources in this repo build the CLI by default; GUI is the `gui` feature).
 
 1. Run as Administrator (the app has a button for that if rights are missing).
@@ -84,8 +84,9 @@ C5 Pending, C6 Uncorrectable before you even start scanning.
 
 ```bash
 # Rust: https://rustup.rs
-# 0) vendor binaries are required at compile time (include_bytes!):
-powershell -ExecutionPolicy Bypass -File scripts/fetch_vendor.ps1 -Url <official smartmontools 7.4 win64 zip>
+# 0) vendor binaries are committed under vendor/ (include_bytes! at compile time);
+#    verify their integrity:
+powershell -ExecutionPolicy Bypass -File scripts/check_vendor.ps1
 cargo build --release            # CLI
 cargo build --release --features gui   # GUI (egui/eframe)
 cargo test                       # unit tests
@@ -94,8 +95,9 @@ cargo test                       # unit tests
 Windows notes: the released exe embeds the app icon via `windres`, which needs the MinGW
 toolchain (`gcc-mingw-w64`); MSVC builds work too but without the embedded icon.
 The GUI embeds the Inter font (SIL OFL, see `assets/OFL.txt`).
-`smartctl` is **not** compiled in: it ships as a separate vendored binary —
-fetch and verify it with `scripts/fetch_vendor.ps1` (pinned SHA-256 in `docs/VENDOR.md`).
+`smartctl` is **not** compiled in: it ships as separate vendored binaries committed under
+`vendor/` with pinned SHA-256 (table in `docs/VENDOR.md`); `scripts/check_vendor.ps1`
+verifies them, and CI does the same before every build.
 
 ## Full scenario for an old disk
 
@@ -133,7 +135,8 @@ src/
 
 - **smartmontools** (`smartctl.exe`, GPL-2.0-or-later): invoked as a separate process,
   never linked; embedded into the release exe as byte arrays and extracted at runtime
-  (`src/vendor_bin.rs`), redistributed with its COPYING — see `docs/VENDOR.md`.
+  (`src/vendor_bin.rs`); the binaries themselves live in `vendor/` of this repo,
+  redistributed with their COPYING — see `docs/VENDOR.md`.
 - **Cygwin runtime DLLs** next to `smartctl.exe`: GPL with the Cygwin linking exception,
   standard composition of the official smartmontools Windows build.
 - **Inter font** (SIL Open Font License 1.1): `assets/`, license text in `assets/OFL.txt`.

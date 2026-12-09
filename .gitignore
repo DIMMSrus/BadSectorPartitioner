@@ -2,10 +2,8 @@
 /target/
 **/*.rs.bk
 
-# Vendored third-party binaries are NOT kept in git:
-# fetch and verify them with scripts/fetch_vendor.ps1 (pinned hashes in docs/VENDOR.md).
-/vendor/*.exe
-/vendor/*.dll
+# Third-party binaries ARE committed here, each with a pinned SHA-256 (docs/VENDOR.md);
+# scripts/check_vendor.ps1 and CI verify them before every build.
 
 # Local run data: scans, checkpoints, history of real disks — never publish.
 /badsector_data/

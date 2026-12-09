@@ -12,7 +12,7 @@
 
 ## GUI (основной способ использования)
 
-Готовый `badsector-gui.exe` и vendor-комплект лежат в
+Готовый `badsector-gui.exe` лежит в
 [Releases](../../releases) (из исходников этого репозитория CLI собирается по умолчанию,
 GUI — фича `gui`).
 
@@ -87,8 +87,9 @@ C5 Pending, C6 Uncorrectable — до начала сканирования.
 
 ```bash
 # Rust: https://rustup.rs
-# 0) vendor-бинарии нужны на этапе компиляции (include_bytes!):
-powershell -ExecutionPolicy Bypass -File scripts/fetch_vendor.ps1 -Url <официальный zip smartmontools 7.4 win64>
+# 0) vendor-бинарии лежат в репозитории (vendor/, include_bytes! при компиляции);
+#    сверка целостности:
+powershell -ExecutionPolicy Bypass -File scripts/check_vendor.ps1
 cargo build --release                  # CLI
 cargo build --release --features gui   # GUI (egui/eframe)
 cargo test                             # юнит-тесты
@@ -97,9 +98,9 @@ cargo test                             # юнит-тесты
 Примечания для Windows: релизный exe встраивает иконку через `windres`, для которого нужен
 MinGW (`gcc-mingw-w64`); сборка MSVC тоже работает, но без встроенной иконки.
 GUI встраивает шрифт Inter (SIL OFL, текст лицензии в `assets/OFL.txt`).
-`smartctl` **не** компилируется в программу: он идёт отдельным vendor-файлом —
-скачать и проверить его поможет `scripts/fetch_vendor.ps1`
-(закреплённые SHA-256 в `docs/VENDOR.md`).
+`smartctl` **не** компилируется в программу: он идёт отдельными vendor-файлами в каталоге
+`vendor/` с закреплёнными SHA-256 (таблица в `docs/VENDOR.md`);
+`scripts/check_vendor.ps1` сверяет их, а CI делает то же перед каждой сборкой.
 
 ## Полный сценарий для старого диска
 
@@ -137,8 +138,8 @@ src/
 
 - **smartmontools** (`smartctl.exe`, GPL-2.0-or-later): вызывается как отдельный процесс
   и никогда не линкуется; в релизный exe встраивается как массив байтов и извлекается
-  при запуске (`src/vendor_bin.rs`), распространяется вместе с его COPYING —
-  подробности в `docs/VENDOR.md`.
+  при запуске (`src/vendor_bin.rs`); сами бинарии лежат в `vendor/` этого репозитория,
+  распространяются вместе с его COPYING — подробности в `docs/VENDOR.md`.
 - **Cygwin runtime DLL** рядом со `smartctl.exe`: GPL с исключением Cygwin для связывания,
   штатный состав официального Windows-билда smartmontools.
 - **Шрифт Inter** (SIL Open Font License 1.1): `assets/`, текст лицензии в `assets/OFL.txt`.
