@@ -1,148 +1,171 @@
-# badsector-partitioner
+# BadSector Partitioner
 
-[Русская версия](README.ru.md) | [License (MIT)](LICENSE) | [Changelog](CHANGELOG.md)
+A hard-drive surface scanner that **partitions the drive around bad sectors** — CLI + GUI written in Rust, combining the algorithms of GNU ddrescue, Victoria HDD/SSD, Partition Bad Disk and DiskGenius.
 
-Bad-sector scanner + automatic disk repartitioning **around** bad zones.
-Written in **Rust** for speed: fast pass in large chunks, per-sector fallback only where errors occur.
-Windows GUI + CLI; Linux CLI.
+> ⚠️ **Back up first!** Writing a partition table erases the existing one. Never run it on the system drive.
 
-> ⚠️ **Back up first!** Never run `apply` on a system disk. It rewrites the partition table.
-> This tool does **not** repair a disk: it isolates bad areas so a filesystem never touches them.
+**[Русская версия →](README.ru.md)**
 
-## GUI (the main way to use it)
+📖 **Full user manual:** [docs/MANUAL.md](docs/MANUAL.md) · [Руководство пользователя (RU)](docs/MANUAL.ru.md)
 
-Download `badsector-gui.exe` from
-[Releases](../../releases) (sources in this repo build the CLI by default; GUI is the `gui` feature).
+## Download
 
-1. Run as Administrator (the app has a button for that if rights are missing).
-2. **Step 1. Disks** — pick a disk and see its health (SMART) and drive kind.
-3. **Step 2. Scan** — find bad sectors (optionally with a safety margin), view the
-   distribution map and the list of bad zones.
-4. **Step 3. Partition plan** — the layout is built automatically around bad zones;
-   two plan settings are yours (safety margin around bad zones, minimum partition
-   size), and the GPT preview shows the resulting scheme.
-5. **Step 4. Apply** — tick the backup checkbox, type `YES`, press Apply.
-   The program writes GPT and tells you what to do next.
+Ready-to-run Windows build: **[Releases](../../releases)** — `BadSectorPartitioner-<version>.exe` (portable, no installer). It bundles `smartctl` and its runtime DLLs — nothing else to install.
 
-The three real actions: **Scan** (find bad sectors), **Plan** (compute a layout around them),
-**Apply** (write GPT to the disk). Plus saving diskpart/parted scripts for re-application.
-The interface switches Russian/English on the fly at every step.
+## GUI (the recommended way)
 
-## CLI (for the advanced)
+Run as administrator (the program will show a button if rights are missing), then:
 
+1. **Step 1. Drives** — pick a drive, check its health (S.M.A.R.T. / express diagnostics), see the layout bar.
+2. **Step 2. Scan** — find bad sectors (resume from a checkpoint is automatic), watch the surface map and the list of bad regions.
+3. **Step 3. Partition plan** — the layout is built automatically around the bad zones; fine-tune margin / min-size with sliders, check the GPT/MBR preview.
+4. **Step 4. Apply** — tick the backup checkbox, type **YES**, press *Apply*. The program writes the table and (optionally) formats the new partitions.
+
+The interface is available in **Russian and English** (toggle in the sidebar, remembered in `settings.json`; defaults to the OS UI language).
+
+## Screenshots
+
+| Step 1 — drives & S.M.A.R.T. | Step 2 — surface scan |
+|---|---|
+| ![Step 1](docs/screenshot_step1.png) | ![Step 2](docs/screenshot_step2.png) |
+| **Step 3 — partition plan** | |
+| ![Step 3](docs/screenshot_step3.png) | |
+
+
+## CLI (for advanced use)
+
+A bad-sector scanner + automatic disk partitioning **around** the damaged areas. Written in **Rust** for speed: fast chunk-sized passes, per-sector fallback only where the error is.
+
+### 1. List drives
 ```bash
-# List disks
-badsector-partitioner list
-
-# SMART triage (needs smartctl from smartmontools, see docs/VENDOR.md)
-badsector-partitioner smart --disk \\.\PhysicalDrive1
-
-# Scan (safe Ignore mode; Administrator required for raw disks on Windows)
-badsector-partitioner scan --disk \\.\PhysicalDrive1 --sector-size 512 --output scan.json
-
-# Plan (16 MiB margin around every bad zone by default)
-badsector-partitioner plan --scan scan.json --margin-mib 16 --output plan.json
-
-# Apply: dry-run first, then for real (disk must be offline/unmounted!)
-badsector-partitioner apply --plan plan.json --disk \\.\PhysicalDrive1 --dry-run
-badsector-partitioner apply --plan plan.json --disk \\.\PhysicalDrive1 --yes-i-know
+./badsector-partitioner list
 ```
 
-Scan options: `--chunk-mib 4` (fast chunk size), `--slow-ms 50` (slow-sector threshold),
-`--action ignore|refresh|erase` (`refresh`/`erase` **write to the disk** — backup first!),
-`--resume` (continue from the last checkpoint stored in `scan.json`).
+### 2. S.M.A.R.T. triage (uses smartctl)
+```bash
+sudo ./badsector-partitioner smart --disk /dev/sdb
+```
+If `Pending (C5) > 0` — do a Refresh/Remap first, then scan.
 
-On Linux use `sudo` and `/dev/sdb`-style paths; for a logic self-test without root:
-`scan --disk test.img --simulate-bad "204800-204820,300000-300010"`.
+### 3. Scan (safe Ignore mode)
+```bash
+# Linux, raw disk (root):
+sudo ./badsector-partitioner scan --disk /dev/sdb --sector-size 512 --output scan.json
 
-After `apply`, create filesystems on the new partitions (Windows: Disk Management →
-**Format**, not “Initialize disk”).
+# Windows, raw disk (as Administrator):
+badsector-partitioner.exe scan --disk \\.\PhysicalDrive1 --sector-size 512 --output scan.json
 
-## How it works
+# Test on an image file (no root, good for logic checks):
+./badsector-partitioner scan --disk test.img --simulate-bad "204800-204820,300000-300010" --output scan.json
+```
 
-**Scanner** (ideas from GNU ddrescue and Victoria HDD/SSD):
-1. Reads the disk in 4 MiB chunks (configurable) at full speed.
-2. A failed chunk is re-read per sector, each sector timed.
+Scan options:
+- `--chunk-mib 4` — size of the fast chunk
+- `--slow-ms 50` — slow-sector threshold
+- `--action ignore|refresh|erase` — `refresh`/`erase` **write to the disk** (like Victoria), after a backup only!
+- `--resume` — continue from where it stopped
+
+### 4. Partition plan
+```bash
+./badsector-partitioner plan --scan scan.json --margin-mib 16 --min-partition-mib 100 --output plan.json
+```
+
+### 5. Apply (erases the partition table!)
+```bash
+# Dry run first — see the parted/diskpart scripts:
+./badsector-partitioner apply --plan plan.json --disk /dev/sdb --dry-run
+
+# For real (the drive must be unmounted!):
+sudo ./badsector-partitioner apply --plan plan.json --disk /dev/sdb --yes-i-know
+```
+
+After apply, create file systems:
+```bash
+sudo mkfs.ext4 /dev/sdb1
+sudo mkfs.ext4 /dev/sdb2
+# ...
+```
+On Windows: Disk Management → format the partitions (do **not** "Initialize disk").
+
+## What's inside (algorithms borrowed from modern tools)
+
+| Tool | What is borrowed |
+|---|---|
+| **GNU ddrescue** | Fast pass in large blocks → trimming/scraping per sector → mapfile for resume. Every sector is tried as few times as possible so as not to finish off a dying drive. |
+| **Victoria HDD/SSD** | Good / Slow / Bad surface map by response time. Actions: `Ignore` (map only), `Refresh` (rewrite the same data), `Erase` (zeros → remap into spares). |
+| **Partition Bad Disk (PBD)** | The idea itself: scan → isolate bad sectors by partitioning → GPT/MBR. Saving scan results. |
+| **DiskGenius** | The "create a partition over the bad area and hide it" method + scan report. |
+| **smartmontools / CrystalDiskInfo** | S.M.A.R.T. triage before scanning: `05 Reallocated`, `C5 Pending`, `C6 Uncorrectable`. |
+| **badblocks** | The idea of a destructive pattern test (our `Erase` mode). |
+
+### How the scanner works
+1. Reads the drive in 4 MiB chunks (configurable). Good chunks go at full speed.
+2. If a chunk fails — it re-reads it sector by sector, timing each sector.
 3. Classification: `Good` / `Slow` (>50 ms) / `Bad` (read error).
-4. Progress is checkpointed into `scan.json` every 64 chunks — interrupt and `--resume`.
+4. Progress is written to a checkpoint every 64 chunks — interrupt and continue with `--resume`.
 
-**Planner** (ideas from Partition Bad Disk and DiskGenius):
+### How the planner works
 1. Bad sectors are grouped into ranges.
-2. Every range grows by a **16 MiB margin** on both sides (neighbours degrade too).
-3. Boundaries align to **1 MiB** (GPT/4K standard).
-4. Partitions are created only in healthy gaps; bad zones stay **unpartitioned** forever.
-5. More than 20 bad zones or 1000 bad sectors → honest warning: the disk is dying,
-   any layout is temporary.
+2. Each range grows by a **16 MiB margin** in both directions (neighbors degrade too).
+3. Boundaries are aligned to **1 MiB** (GPT/4K standard).
+4. Partitions are created only in healthy gaps. Bad zones stay **unpartitioned** — a file system will never touch them.
+5. If there are >20 zones or >1000 bad sectors — an honest warning: the drive is dying, the split is temporary.
 
-**GPT writer**: pure Rust (no parted/sgdisk) — Protective MBR + GPT header + 128 entries
-+ backup header at the end of the disk, CRC32 per specification. `apply` also emits
-ready-made diskpart/parted scripts.
+### GPT writing
+A built-in writer in pure Rust (no parted/sgdisk): Protective MBR + GPT Header + 128 entries + backup copy at the end of the disk. CRC32 per the spec. Written tables are verified by re-reading before reporting success.
 
-**SMART triage** via external `smartctl --json -a` (smartmontools): 05 Reallocated,
-C5 Pending, C6 Uncorrectable before you even start scanning.
-
-## Building from source
+## Build
 
 ```bash
-# Rust: https://rustup.rs
-# 0) vendor binaries are committed under vendor/ (include_bytes! at compile time);
-#    verify their integrity:
-powershell -ExecutionPolicy Bypass -File scripts/check_vendor.ps1
-cargo build --release            # CLI
-cargo build --release --features gui   # GUI (egui/eframe)
-cargo test                       # unit tests
+# Rust required: https://rustup.rs
+cargo build --release
+# Binary: ./target/release/badsector-partitioner
 ```
 
-Windows notes: the released exe embeds the app icon via `windres`, which needs the MinGW
-toolchain (`gcc-mingw-w64`); MSVC builds work too but without the embedded icon.
-The GUI embeds the Inter font (SIL OFL, see `assets/OFL.txt`).
-`smartctl` is **not** compiled in: it ships as separate vendored binaries committed under
-`vendor/` with pinned SHA-256 (table in `docs/VENDOR.md`); `scripts/check_vendor.ps1`
-verifies them, and CI does the same before every build.
-
-## Full scenario for an old disk
-
-1. **Image/backup**: `ddrescue /dev/sdb backup.img backup.log` (or Clonezilla/Macrium).
-2. **SMART**: `smart --disk …` — check 05/C5/C6 first.
-3. **Scan**: `scan --disk … --output scan.json` (Ignore mode).
-4. **Plan**: `plan --scan scan.json` — read the warnings.
-5. **Apply**: `--dry-run` first, then `--yes-i-know`.
-6. **Format** and verify: `scan` over the new partitions — zero errors expected.
+GUI (Linux host, Windows target):
+```bash
+rustup target add x86_64-pc-windows-gnu
+cargo build --release --features gui --target x86_64-pc-windows-gnu
+# Binary: ./target/x86_64-pc-windows-gnu/release/badsector-gui.exe
+```
 
 ## Limitations (honestly)
 
-- Per-sector timeouts depend on OS/driver (as with any tool without SCSI pass-through).
-  For very dead disks, make an image with ddrescue first.
-- Windows: Administrator rights and `\\.\PhysicalDriveX` paths required.
-- Repartitioning does **not** heal a disk. If bad sectors keep growing, the disk is dying —
-  keep only unimportant data on it.
-- SSDs do not need this method: they have their own controller and TRIM. This tool is for HDDs.
+- The timeout on a hung sector depends on the OS/driver (like all tools without SCSI PASS THROUGH). On very dying drives use ddrescue for an image.
+- Windows: run as Administrator, path `\\.\PhysicalDriveX`.
+- Partitioning **does not heal** the drive. If bad sectors keep growing — the drive is dying; use it for unimportant data only.
+- SSDs: the method is not needed — an SSD has its own controller and TRIM. This tool is for HDDs.
 
-## Project layout
+## Project structure
 
 ```
 src/
-  main.rs        CLI (clap)
-  disk.rs        raw access: file image / /dev/sdX / PhysicalDrive
-  scanner.rs     ddrescue+Victoria-style scanner
-  planner.rs     PBD/DiskGenius-style isolation by repartitioning
-  partition.rs   GPT writer + parted/diskpart script generators
-  smart.rs       SMART triage through external smartctl
-  gui/           egui/eframe interface (RU/EN, feature "gui")
-  i18n.rs        localization keys
+  main.rs       — CLI (clap)
+  lib.rs        — module roots
+  disk.rs       — raw access: image file / /dev/sdX / PhysicalDrive
+  scanner.rs    — ddrescue+Victoria scanner
+  planner.rs    — PBD/DiskGenius isolation by partitioning (RU/EN warnings)
+  partition.rs  — GPT/MBR writer + parted/diskpart script generators
+  smart.rs      — S.M.A.R.T. via smartctl (RU/EN attribute names by ID)
+  wininfo.rs    — drives, volumes, layout bar data (partition types RU/EN)
+  i18n.rs       — typed RU/EN dictionary, settings.json, OS-language detection
+  vendor_bin.rs — embedded smartctl bundle (extracted next to the exe)
+  gui/          — eframe/egui GUI (mod.rs screens, widgets.rs, theme.rs)
+vendor/         — smartctl.exe + Cygwin DLLs (bundled), app.ico
+assets/         — Inter fonts (bundled into the GUI)
 ```
 
-## Third-party software and licenses
+## License & credits
 
-- **smartmontools** (`smartctl.exe`, GPL-2.0-or-later): invoked as a separate process,
-  never linked; embedded into the release exe as byte arrays and extracted at runtime
-  (`src/vendor_bin.rs`); the binaries themselves live in `vendor/` of this repo,
-  redistributed with their COPYING — see `docs/VENDOR.md`.
-- **Cygwin runtime DLLs** next to `smartctl.exe`: GPL with the Cygwin linking exception,
-  standard composition of the official smartmontools Windows build.
-- **Inter font** (SIL Open Font License 1.1): `assets/`, license text in `assets/OFL.txt`.
-- Ideas and algorithms are attributed in the table above; all code here is original MIT.
+Released under the **[MIT](LICENSE)** license. Bundled third-party components keep their own licenses:
 
-## License
+Bundled third-party components:
+- **smartmontools 7.4** (`smartctl.exe` + Cygwin DLLs) — GNU GPL v2+ (`GPL-2.0-or-later`), © smartmontools team. Sources: <https://www.smartmontools.org/>; license text in [COPYING.smartmontools](COPYING.smartmontools). The binaries are unmodified official builds; their pinned SHA-256 and the
+  integrity check (`scripts/check_vendor.ps1`, also run in CI) are documented in
+  [docs/VENDOR.md](docs/VENDOR.md).
+- **Inter** fonts — SIL Open Font License 1.1, © The Inter Project Authors.
+  <https://rsms.me/inter/>; license text in [assets/OFL.txt](assets/OFL.txt).
 
-MIT © 2026 DIMMS — see [LICENSE](LICENSE).
+Security policy: [SECURITY.md](SECURITY.md). Change history: [CHANGELOG.md](CHANGELOG.md).
+
+Russian version: [README.ru.md](README.ru.md)

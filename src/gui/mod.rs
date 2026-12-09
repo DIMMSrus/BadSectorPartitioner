@@ -962,11 +962,10 @@ impl App {
                         ui.label(theme::bold("BadSector", 16.5, TEXT));
                         ui.label(RichText::new("Partitioner").size(12.0).color(DIM));
                     });
-                    // Переключатель языка RU/EN (R46), выбор сохраняется в settings.json.
+                    // Переключатель языка RU/EN (R46→R50 сегментный), выбор сохраняется в settings.json.
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let l = self.lang;
-                        if ghost_button(ui, l.label()).clicked() {
-                            self.lang = l.toggle();
+                        if let Some(new_lang) = widgets::lang_switch(ui, self.lang) {
+                            self.lang = new_lang;
                             self.save_settings();
                         }
                     });
@@ -4395,7 +4394,7 @@ fn apply_part_labels(plan: &mut PartitionPlan, labels: &[String]) {
 
 /// Метка сборки: видна в заголовке окна, чтобы всегда точно знать,
 /// какая версия программы запущена (R30).
-pub const BUILD_TAG: &str = "1.1.2";
+pub const BUILD_TAG: &str = "1.1.3";
 
 /// Точка входа GUI.
 pub fn run() -> anyhow::Result<()> {

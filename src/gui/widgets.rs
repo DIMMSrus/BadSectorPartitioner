@@ -66,6 +66,59 @@ pub fn ghost_button(ui: &mut Ui, label: impl Into<egui::WidgetText>) -> Response
     button_secondary(ui, true, label)
 }
 
+/// Сегментный переключатель языка RU|EN (R50): ровные сегменты фиксированного
+/// размера, дорожка как у слайдера (CONTROL_BG), активный сегмент — белая
+/// «шайба» с синим текстом. Возвращает `Some(new)` — пользователь кликнул
+/// неактивный сегмент.
+pub fn lang_switch(ui: &mut Ui, current: crate::i18n::Lang) -> Option<crate::i18n::Lang> {
+    let (seg_w, seg_h, gap, pad) = (40.0f32, 22.0f32, 2.0f32, 2.0f32);
+    let mut chosen = None;
+    egui::Frame::none()
+        .fill(CONTROL_BG)
+        .stroke(Stroke::new(1.0f32, STROKE))
+        .rounding(Rounding::same(seg_h * 0.5 + pad))
+        .inner_margin(egui::Margin::same(pad))
+        .show(ui, |ui| {
+            // Внутренний порядок всегда [RU][EN] слева направо, независимо
+            // от внешней раскладки (в шапке сайдбара она right-to-left).
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                for l in [crate::i18n::Lang::Ru, crate::i18n::Lang::En] {
+                    let active = l == current;
+                    let (rect, _) =
+                        ui.allocate_exact_size(egui::Vec2::new(seg_w, seg_h), Sense::click());
+                    let id = ui.id().with(("langseg", l.label()));
+                    let resp = ui.interact(rect, id, Sense::click());
+                    if resp.clicked() && !active {
+                        chosen = Some(l);
+                    }
+                    if resp.hovered() {
+                        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+                    }
+                    let (fill, text) = if active {
+                        (CARD, ACCENT_PRESS)
+                    } else if resp.hovered() || resp.is_pointer_button_down_on() {
+                        (CARD_HOVER, TEXT)
+                    } else {
+                        (Color32::TRANSPARENT, DIM)
+                    };
+                    if fill != Color32::TRANSPARENT {
+                        ui.painter()
+                            .rect_filled(rect, Rounding::same(seg_h * 0.5), fill);
+                    }
+                    ui.painter().text(
+                        rect.center(),
+                        egui::Align2::CENTER_CENTER,
+                        l.label(),
+                        FontId::proportional(11.5),
+                        text,
+                    );
+                }
+            });
+        });
+    chosen
+}
+
 /// Единая кнопка с состоянием disabled (primary — синяя заливка).
 pub fn button_on(ui: &mut Ui, enabled: bool, label: impl Into<egui::WidgetText>) -> Response {
     button_styled(ui, enabled, label, ACCENT, 0.0)

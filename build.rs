@@ -20,8 +20,8 @@ fn main() {
                 let rc = format!(
                     "1 ICON \"{icon}\"\n\
                      1 VERSIONINFO\n\
-                     FILEVERSION 1,1,2,0\n\
-                     PRODUCTVERSION 1,1,2,0\n\
+                     FILEVERSION 1,1,3,0\n\
+                     PRODUCTVERSION 1,1,3,0\n\
                      BEGIN\n\
                        BLOCK \"StringFileInfo\"\n\
                        BEGIN\n\
@@ -29,9 +29,9 @@ fn main() {
                          BEGIN\n\
                            VALUE \"FileDescription\", \"BadSector Partitioner — защита диска от битых секторов\"\n\
                            VALUE \"ProductName\", \"BadSector Partitioner\"\n\
-                           VALUE \"FileVersion\", \"1.1.2\"\n\
-                           VALUE \"ProductVersion\", \"1.1.2\"\n\
-                           VALUE \"OriginalFilename\", \"BadSectorPartitioner-1.1.2.exe\"\n\
+                           VALUE \"FileVersion\", \"1.1.3\"\n\
+                           VALUE \"ProductVersion\", \"1.1.3\"\n\
+                           VALUE \"OriginalFilename\", \"BadSectorPartitioner-1.1.3.exe\"\n\
                          END\n\
                        END\n\
                        BLOCK \"VarFileInfo\"\n\

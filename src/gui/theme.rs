@@ -171,7 +171,7 @@ pub fn style() -> egui::Visuals {
     w.open.rounding = egui::Rounding::same(6.0);
 
     v.selection.bg_fill = ACCENT;
-    v.selection.stroke = Stroke::new(1.5, Color32::WHITE);
+    v.selection.stroke = Stroke::new(1.5f32, Color32::WHITE);
     v.slider_trailing_fill = true;
     v
 }
