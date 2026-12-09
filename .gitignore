@@ -1,0 +1,19 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# Vendored third-party binaries are NOT kept in git:
+# fetch and verify them with scripts/fetch_vendor.ps1 (pinned hashes in docs/VENDOR.md).
+/vendor/*.exe
+/vendor/*.dll
+
+# Local run data: scans, checkpoints, history of real disks — never publish.
+/badsector_data/
+
+# Internal development journal and local archives — never publish.
+/КОНТЕКСТ_ПАПКИ.md
+/архив/
+
+# Misc
+*.log
+.DS_Store

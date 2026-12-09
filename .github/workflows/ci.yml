@@ -1,0 +1,28 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Fetch and verify vendored smartmontools (pinned SHA-256)
+        run: >
+          powershell -ExecutionPolicy Bypass -File scripts/fetch_vendor.ps1 -Url
+          "https://sourceforge.net/projects/smartmontools/files/smartmontools/7.4/smartmontools-7.4-1.win64.zip/download"
+
+      - name: Unit tests (CLI core)
+        run: cargo test --release
+
+      - name: Build CLI
+        run: cargo build --release
+
+      - name: Type-check GUI
+        run: cargo check --release --features gui

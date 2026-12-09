@@ -1,0 +1,21 @@
+# Normalize line endings: store text as LF in the repository
+* text=auto
+
+# Source and configs
+*.rs   text eol=lf
+*.toml text
+*.md   text
+*.yml  text
+*.txt  text
+LICENSE text
+
+# Windows scripts stay CRLF on checkout
+*.ps1  text eol=crlf
+
+# Binaries — never touch line endings
+*.ttf  binary
+*.ico  binary
+*.png  binary
+*.rgba binary
+*.exe  binary
+*.dll  binary
