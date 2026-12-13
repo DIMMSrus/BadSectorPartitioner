@@ -1,0 +1,33 @@
+name: Release notes sync
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/RELEASE_NOTES_*.md'
+      - '.github/workflows/release-notes.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    name: Push notes into the latest release body
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Тело релиза создаётся release.yml с авто-заметками; здесь оно
+      # заменяется рукописными RU/EN-заметками из docs/RELEASE_NOTES_<тег>.md.
+      - name: Edit latest release body from docs/RELEASE_NOTES_<tag>.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG=$(gh release view --json tagName --jq .tagName)
+          FILE="docs/RELEASE_NOTES_${TAG}.md"
+          if [ -f "$FILE" ]; then
+            gh release edit "$TAG" --notes-file "$FILE"
+            echo "Release $TAG body updated from $FILE"
+          else
+            echo "No $FILE for tag $TAG - nothing to do"
+          fi
