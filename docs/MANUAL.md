@@ -1,6 +1,6 @@
 # BadSector Partitioner — User Manual
 
-*Version 1.1.3 · Interface: English / Russian*
+*Version 1.1.4 · Interface: English / Russian*
 
 ---
 
@@ -37,7 +37,7 @@ The result: the drive becomes usable again — data lives only in healthy areas 
 
 - **OS:** Windows 10 / 11, 64-bit (x86-64).
 - **Rights:** administrator (for disk access).
-- **Installation:** none needed. `BadSectorPartitioner-1.1.3.exe` is a portable single file: put it in any folder and run it.
+- **Installation:** none needed. `BadSectorPartitioner-1.1.4.exe` is a portable single file: put it in any folder and run it.
   - On first start the program unpacks the bundled `smartctl` (from smartmontools 7.4) into `%LOCALAPPDATA%\BadSectorPartitioner\` — nothing to download.
 - A **Linux** version builds from sources (`cargo build --release`); the CLI works with `/dev/sdX` devices and image files. A ready-made Linux GUI build is not distributed — build from source.
 
@@ -188,4 +188,4 @@ Nothing secret: it implements the same well-known techniques (a surface map like
 
 The program is released under the **MIT** license. Bundled: Inter fonts (OFL 1.1) and the unmodified `smartctl` 7.4 binary from smartmontools (GPL-2.0+); license texts are in the repository root (`LICENSE`, `COPYING.smartmontools`) and in the README.
 
-*This manual matches the behavior of version 1.1.3.*
+*This manual matches the behavior of version 1.1.4.*

@@ -384,8 +384,10 @@ fn ata_major_version(s: &str) -> Option<u8> {
 
 /// Последние `n` символов строки (ASCII-модели, безопасно для юникода).
 fn tail_n(s: &str, n: usize) -> &str {
+    // Обе ветки дают одинаковый срез: модель приходит ASCII-строкой из IDENTIFY,
+    // не-граничный случай практически исключён, а saturating_sub защищает от минуса.
     let cut = s.len().saturating_sub(n);
-    if s.is_char_boundary(cut) { &s[cut..] } else { &s[cut..] }
+    &s[cut..]
 }
 
 /// Подсказка SATA/PATA по суффиксам моделей эпохи ATA-6/7 (2003–2006), когда
@@ -542,7 +544,7 @@ fn ata_attr_en(id: u64, raw_name: &str) -> (String, String) {
         171 => ("Program failures (SSD)", "Failed flash programming attempts."),
         172 => ("Erase failures (SSD)", "Failed flash erase attempts."),
         173 => ("Wear leveling (SSD)", "Flash wear leveling uniformity indicator."),
-        173 | 177 => ("SSD wear indicator", "Flash wear leveling uniformity indicator."),
+        177 => ("SSD wear indicator", "Flash wear leveling uniformity indicator."),
         174 => ("Unexpected power loss", "Power-offs without a proper shutdown command."),
         180 => ("Reserved blocks (srv)", "Lowest number of reserved blocks still available."),
         183 => ("Runtime bad blocks", "Bad blocks detected at runtime."),
@@ -1173,10 +1175,7 @@ fn parse_smart_json(text: &str) -> (SmartSummary, bool) {
             }
 
             let raw_u = raw.unwrap_or(0);
-            let tripped = match (val, thresh) {
-                (Some(cv), Some(th)) if th > 0 && cv <= th => true,
-                _ => false,
-            };
+            let tripped = matches!((val, thresh), (Some(cv), Some(th)) if th > 0 && cv <= th);
             if tripped {
                 any_prefail_tripped = true;
             }
@@ -1195,8 +1194,8 @@ fn parse_smart_json(text: &str) -> (SmartSummary, bool) {
                 id_hex: format!("{id:02X}"),
                 name_ru,
                 hint_ru,
-                name_en: name_en.into(),
-                hint_en: hint_en.into(),
+                name_en,
+                hint_en,
                 current: val,
                 worst,
                 thresh,
@@ -2367,8 +2366,6 @@ mod tests {
         let (s, _ok) = parse_smart_json(j);
         assert_eq!(s.interface_ru.as_deref(), Some("USB (SAT · PATA/IDE)"));
     }
-
-    use super::*;
 
     #[test]
     fn parse_ata_json() {

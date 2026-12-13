@@ -253,6 +253,9 @@ pub fn parse_simulate_bad(s: &str) -> Result<Vec<(u64, u64)>> {
         if let Some((a, b)) = part.split_once('-') {
             let start: u64 = a.trim().parse()?;
             let end: u64 = b.trim().parse()?;
+            if end < start {
+                anyhow::bail!("Диапазон \"{part}\": конец меньше начала");
+            }
             v.push((start, end));
         } else {
             let n: u64 = part.parse()?;
@@ -264,4 +267,98 @@ pub fn parse_simulate_bad(s: &str) -> Result<Vec<(u64, u64)>> {
 
 pub fn is_simulated_bad(lba: u64, ranges: &[(u64, u64)]) -> bool {
     ranges.iter().any(|(a, b)| lba >= *a && lba <= *b)
+}
+
+#[cfg(test)]
+pub(crate) mod mock {
+    //! Виртуальный диск в памяти для тестов: размер любой (хоть 4 ТБ),
+    //! данные хранятся только для реально записанных секторов.
+    use crate::disk::DiskIO;
+    use anyhow::Result;
+    use std::collections::HashMap;
+
+    pub struct MockDisk {
+        pub size: u64,
+        pub sector_size: u64,
+        blocks: HashMap<u64, Vec<u8>>,
+        /// Счётчик операций записи (для проверки «до первой записи»).
+        pub writes: usize,
+        /// Если задано — записи с этого LBA и дальше возвращают ошибку.
+        pub fail_writes_from_lba: Option<u64>,
+    }
+
+    impl MockDisk {
+        pub fn new(size: u64, sector_size: u64) -> Self {
+            Self {
+                size,
+                sector_size,
+                blocks: HashMap::new(),
+                writes: 0,
+                fail_writes_from_lba: None,
+            }
+        }
+
+    }
+
+    impl DiskIO for MockDisk {
+        fn size_bytes(&self) -> u64 {
+            self.size
+        }
+        fn sector_size(&self) -> u64 {
+            self.sector_size
+        }
+        fn read_at(&mut self, offset: u64, buf: &mut [u8]) -> Result<usize> {
+            let ss = self.sector_size.max(1) as usize;
+            let first = (offset / ss as u64) as usize;
+            let n = buf.len().div_ceil(ss);
+            let total_len = buf.len();
+            for i in 0..n {
+                let lba = first + i;
+                let end = ((i + 1) * ss).min(total_len);
+                let dst = &mut buf[i * ss..end];
+                match self.blocks.get(&(lba as u64)) {
+                    Some(v) => dst.copy_from_slice(&v[..dst.len()]),
+                    None => dst.fill(0),
+                }
+            }
+            Ok(buf.len())
+        }
+        fn write_at(&mut self, offset: u64, buf: &[u8]) -> Result<()> {
+            self.writes += 1;
+            let ss = self.sector_size.max(1) as usize;
+            if let Some(from) = self.fail_writes_from_lba {
+                if offset / ss as u64 >= from {
+                    anyhow::bail!("имитация сбоя записи на LBA {}", offset / ss as u64);
+                }
+            }
+            let first = (offset / ss as u64) as usize;
+            let n = buf.len().div_ceil(ss);
+            for i in 0..n {
+                let src = &buf[i * ss..((i + 1) * ss).min(buf.len())];
+                let mut block = vec![0u8; ss];
+                block[..src.len()].copy_from_slice(src);
+                self.blocks.insert((first + i) as u64, block);
+            }
+            Ok(())
+        }
+        fn sync(&mut self) -> Result<()> {
+            Ok(())
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// R51: неверные диапазоны симуляции отклоняются понятной ошибкой, а не
+    /// молча создают пустой диапазон.
+    #[test]
+    fn parse_simulate_bad_rejects_inverted_range() {
+        assert!(parse_simulate_bad("500-100").is_err());
+        assert!(parse_simulate_bad("100-500,700-200").is_err());
+        assert!(parse_simulate_bad("").is_ok());
+        assert_eq!(parse_simulate_bad("1000-1010,500").unwrap().len(), 2);
+        assert_eq!(parse_simulate_bad("42").unwrap(), vec![(42u64, 42u64)]);
+    }
 }

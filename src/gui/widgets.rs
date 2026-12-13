@@ -10,7 +10,7 @@ use eframe::egui::{
 use super::theme::{
     self, ACCENT, ACCENT_BORDER, ACCENT_DARK, ACCENT_HOVER, ACCENT_PRESS, BG, CARD, CARD_HOVER,
     CONTROL_BG, DANGER, DANGER_BORDER, DANGER_DARK, DANGER_HOVER, DANGER_PRESS, DANGER_TEXT, DIM,
-    DISABLED, DISABLED_TEXT, MAP_OK, MAP_UNSCANNED, OK, OK_BORDER, OK_DARK, OK_TEXT, STROKE,
+    DISABLED, DISABLED_TEXT, MAP_OK, MAP_UNSCANNED, OK_BORDER, OK_DARK, OK_TEXT, STROKE,
     STROKE_STRONG, TEXT, WARN, WARN_BORDER, WARN_DARK, WARN_TEXT,
 };
 
@@ -25,7 +25,7 @@ pub fn card_with_stroke<R>(
     let margin = 16.0;
     egui::Frame::none()
         .fill(fill)
-        .rounding(Rounding::same(12.0))
+        .rounding(Rounding::same(12.0f32))
         .stroke(Stroke::new(1.0f32, border))
         .shadow(theme::card_shadow())
         .inner_margin(egui::Margin::same(margin))
@@ -76,7 +76,7 @@ pub fn lang_switch(ui: &mut Ui, current: crate::i18n::Lang) -> Option<crate::i18
     egui::Frame::none()
         .fill(CONTROL_BG)
         .stroke(Stroke::new(1.0f32, STROKE))
-        .rounding(Rounding::same(seg_h * 0.5 + pad))
+        .rounding(Rounding::same(seg_h * 0.5f32 + pad))
         .inner_margin(egui::Margin::same(pad))
         .show(ui, |ui| {
             // Внутренний порядок всегда [RU][EN] слева направо, независимо
@@ -104,7 +104,7 @@ pub fn lang_switch(ui: &mut Ui, current: crate::i18n::Lang) -> Option<crate::i18
                     };
                     if fill != Color32::TRANSPARENT {
                         ui.painter()
-                            .rect_filled(rect, Rounding::same(seg_h * 0.5), fill);
+                            .rect_filled(rect, Rounding::same(seg_h * 0.5f32), fill);
                     }
                     ui.painter().text(
                         rect.center(),
@@ -144,7 +144,7 @@ pub fn button_danger_on(
 pub fn busy_button(ui: &mut Ui, id_salt: &str, label: &str) -> Response {
     let frame = egui::Frame::none()
         .fill(CARD)
-        .rounding(Rounding::same(10.0))
+        .rounding(Rounding::same(10.0f32))
         .stroke(Stroke::new(1.0f32, STROKE_STRONG))
         .inner_margin(egui::Margin::symmetric(18.0, 9.0));
     let inner = frame.show(ui, |ui| {
@@ -166,7 +166,7 @@ pub fn button_secondary(ui: &mut Ui, enabled: bool, label: impl Into<egui::Widge
     let resp = ui
         .scope(|ui| {
             let v = ui.visuals_mut();
-            let r = Rounding::same(10.0);
+            let r = Rounding::same(10.0f32);
             if enabled {
                 v.override_text_color = Some(TEXT);
                 v.widgets.inactive.bg_fill = CARD;
@@ -243,7 +243,7 @@ fn button_styled(
             } else {
                 DISABLED_TEXT
             });
-            let r = Rounding::same(10.0);
+            let r = Rounding::same(10.0f32);
             if enabled {
                 // Важно: egui::Button читает `weak_bg_fill` во всех состояниях!
                 v.widgets.inactive.bg_fill = base;
@@ -338,16 +338,16 @@ pub fn badge_ui(ui: &mut Ui, text: &str, fg: Color32, bg: Color32) {
     let g = ui.fonts(|f| {
         f.layout_no_wrap(
             text.to_string(),
-            FontId::new(11.0, FontFamily::Name("bold".into())),
+            FontId::new(11.0f32, FontFamily::Name("bold".into())),
             fg_use,
         )
     });
     let size = Vec2::new(g.size().x + 16.0, (g.size().y + 8.0).max(22.0));
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     let p = ui.painter();
-    p.rect_filled(rect, Rounding::same(6.0), bg);
+    p.rect_filled(rect, Rounding::same(6.0f32), bg);
     if let Some(bc) = border {
-        p.rect_stroke(rect.shrink(0.5), Rounding::same(6.0), Stroke::new(1.0, bc));
+        p.rect_stroke(rect.shrink(0.5f32), Rounding::same(6.0f32), Stroke::new(1.0f32, bc));
     }
     let pos = Pos2::new(
         rect.center().x - g.size().x * 0.5,
@@ -360,11 +360,11 @@ pub fn badge_ui(ui: &mut Ui, text: &str, fg: Color32, bg: Color32) {
 pub fn progress_bar(ui: &mut Ui, frac: f32, fill: Color32) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 10.0), Sense::hover());
     let painter = ui.painter();
-    painter.rect_filled(rect, Rounding::same(5.0), CONTROL_BG);
+    painter.rect_filled(rect, Rounding::same(5.0f32), CONTROL_BG);
     let w = rect.width() * frac.clamp(0.0, 1.0);
     if w > 1.5 {
         let r = Rect::from_min_size(rect.min, Vec2::new(w.max(6.0).min(rect.width()), rect.height()));
-        painter.rect_filled(r, Rounding::same(5.0), fill);
+        painter.rect_filled(r, Rounding::same(5.0f32), fill);
     }
 }
 
@@ -375,10 +375,10 @@ pub fn disk_map(ui: &mut Ui, report: &ScanReport, height: f32, lang: crate::i18n
     let well_h = height + 12.0;
     let (outer, resp) = ui.allocate_exact_size(Vec2::new(width, well_h), Sense::hover());
     let painter = ui.painter();
-    painter.rect_filled(outer, Rounding::same(8.0), BG);
-    painter.rect_stroke(outer.shrink(0.5), Rounding::same(8.0), Stroke::new(1.0, STROKE));
+    painter.rect_filled(outer, Rounding::same(8.0f32), BG);
+    painter.rect_stroke(outer.shrink(0.5f32), Rounding::same(8.0f32), Stroke::new(1.0f32, STROKE));
 
-    let rect = outer.shrink(8.0);
+    let rect = outer.shrink(8.0f32);
     const SIDE: f32 = 9.0;
     const GAP: f32 = 1.5;
     let step = SIDE + GAP;
@@ -412,10 +412,10 @@ pub fn disk_map(ui: &mut Ui, report: &ScanReport, height: f32, lang: crate::i18n
         }
     }
     let frontier = report.next_lba.min(total);
-    for i in 0..cells {
+    for (i, cell) in st.iter_mut().enumerate() {
         let cell_start = (i as u64 * total) / cells as u64;
-        if cell_start < frontier && st[i] == 0 {
-            st[i] = 1;
+        if cell_start < frontier && *cell == 0 {
+            *cell = 1;
         }
     }
 
@@ -427,7 +427,7 @@ pub fn disk_map(ui: &mut Ui, report: &ScanReport, height: f32, lang: crate::i18n
             Pos2::new(origin.x + c * step, origin.y + r * step),
             Vec2::new(SIDE, SIDE),
         );
-        painter.rect_filled(cell, Rounding::same(2.0), colors[st[i] as usize]);
+        painter.rect_filled(cell, Rounding::same(2.0f32), colors[st[i] as usize]);
     }
 
     if let Some(pos) = resp.hover_pos() {
@@ -469,9 +469,9 @@ pub fn map_legend(ui: &mut Ui, lang: crate::i18n::Lang) {
 pub fn swatch_label(ui: &mut Ui, color: Color32, text: &str) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(11.0, 11.0), Sense::hover());
     let p = ui.painter();
-    p.rect_filled(rect, Rounding::same(3.0), color);
+    p.rect_filled(rect, Rounding::same(3.0f32), color);
     if is_light(color) {
-        p.rect_stroke(rect.shrink(0.5), Rounding::same(3.0), Stroke::new(1.0, STROKE_STRONG));
+        p.rect_stroke(rect.shrink(0.5f32), Rounding::same(3.0f32), Stroke::new(1.0f32, STROKE_STRONG));
     }
     ui.label(RichText::new(text).size(12.5).color(DIM));
     ui.add_space(8.0);
@@ -482,8 +482,8 @@ pub fn layout_bar(ui: &mut Ui, plan: &PartitionPlan, height: f32, lang: crate::i
     let width = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
     let painter = ui.painter();
-    painter.rect_filled(rect, Rounding::same(8.0), MAP_UNSCANNED);
-    painter.rect_stroke(rect.shrink(0.5), Rounding::same(8.0), Stroke::new(1.0, STROKE));
+    painter.rect_filled(rect, Rounding::same(8.0f32), MAP_UNSCANNED);
+    painter.rect_stroke(rect.shrink(0.5f32), Rounding::same(8.0f32), Stroke::new(1.0f32, STROKE));
 
     let total = plan.total_sectors.max(1) as f64;
     let mut segments: Vec<(u64, u64, Color32, String)> = Vec::new();
@@ -518,19 +518,19 @@ pub fn layout_bar(ui: &mut Ui, plan: &PartitionPlan, height: f32, lang: crate::i
     }
     segments.sort_by_key(|s| s.0);
 
-    let inner = rect.shrink(4.0);
+    let inner = rect.shrink(4.0f32);
     for (start, end, color, tip) in &segments {
         let x1 = inner.min.x + (*start as f64 / total) as f32 * inner.width();
         let x2 = inner.min.x + ((*end as f64 + 1.0) / total) as f32 * inner.width();
         let w = (x2 - x1).max(2.0);
         let r = Rect::from_min_size(Pos2::new(x1, inner.min.y), Vec2::new(w, inner.height()));
-        painter.rect_filled(r, Rounding::same(5.0), *color);
+        painter.rect_filled(r, Rounding::same(5.0f32), *color);
         if *color == ACCENT && w > 96.0 {
             let name = tip.split(" · ").next().unwrap_or("");
             let g = ui.fonts(|f| {
                 f.layout_no_wrap(
                     name.to_string(),
-                    FontId::new(12.5, FontFamily::Name("bold".into())),
+                    FontId::new(12.5f32, FontFamily::Name("bold".into())),
                     Color32::WHITE,
                 )
             });
@@ -557,26 +557,26 @@ pub fn stat_grid(ui: &mut Ui, items: &[(&str, String, Color32)]) {
         for (label, value, color) in items {
             let (rect, _) = ui.allocate_exact_size(Vec2::new(col_w, card_h), Sense::hover());
             let p = ui.painter();
-            p.rect_filled(rect, Rounding::same(12.0), CARD);
-            p.rect_stroke(rect.shrink(0.5), Rounding::same(12.0), Stroke::new(1.0, STROKE));
+            p.rect_filled(rect, Rounding::same(12.0f32), CARD);
+            p.rect_stroke(rect.shrink(0.5f32), Rounding::same(12.0f32), Stroke::new(1.0f32, STROKE));
 
             let lbl_g = ui.fonts(|f| {
                 f.layout_no_wrap(
                     (*label).to_string(),
-                    FontId::new(12.0, FontFamily::Proportional),
+                    FontId::new(12.0f32, FontFamily::Proportional),
                     DIM,
                 )
             });
-            p.galley(Pos2::new(rect.min.x + 16.0, rect.min.y + 13.0), lbl_g, DIM);
+            p.galley(Pos2::new(rect.min.x + 16.0f32, rect.min.y + 13.0f32), lbl_g, DIM);
 
             let val_g = ui.fonts(|f| {
                 f.layout_no_wrap(
                     value.clone(),
-                    FontId::new(22.0, FontFamily::Name("bold".into())),
+                    FontId::new(22.0f32, FontFamily::Name("bold".into())),
                     *color,
                 )
             });
-            p.galley(Pos2::new(rect.min.x + 16.0, rect.min.y + 34.0), val_g, *color);
+            p.galley(Pos2::new(rect.min.x + 16.0f32, rect.min.y + 34.0f32), val_g, *color);
         }
     });
 }
@@ -586,11 +586,11 @@ pub fn step_header(ui: &mut Ui, num: u32, title: &str, sub: &str, badge: &str) {
     ui.horizontal(|ui| {
         let (r, _) = ui.allocate_exact_size(Vec2::new(32.0, 32.0), Sense::hover());
         let p = ui.painter();
-        p.rect_filled(r, Rounding::same(9.0), ACCENT);
+        p.rect_filled(r, Rounding::same(9.0f32), ACCENT);
         let dg = ui.fonts(|f| {
             f.layout_no_wrap(
                 num.to_string(),
-                FontId::new(15.0, FontFamily::Name("bold".into())),
+                FontId::new(15.0f32, FontFamily::Name("bold".into())),
                 Color32::WHITE,
             )
         });
@@ -622,7 +622,7 @@ pub fn clickable_card<R>(
     let avail = ui.available_width();
     let margin = egui::Margin::symmetric(18.0, 14.0);
     let mut prepared = egui::Frame::none()
-        .rounding(Rounding::same(12.0))
+        .rounding(Rounding::same(12.0f32))
         .inner_margin(margin)
         .begin(ui);
     {
@@ -679,7 +679,7 @@ pub fn save_next_to_exe(
 pub fn hline(ui: &mut Ui) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
     ui.painter()
-        .rect_filled(rect, Rounding::same(0.0), STROKE);
+        .rect_filled(rect, Rounding::same(0.0f32), STROKE);
 }
 
 /// Точка статуса (не режется scissor-прямоугольником).
@@ -688,18 +688,13 @@ pub fn status_dot(ui: &mut Ui, color: Color32) {
     ui.painter().circle_filled(rect.center(), 4.2, color);
 }
 
-/// «931,5 Гб» — десятичные единицы (алиас `fmt_size_dec`).
-pub fn fmt_size(bytes: u64) -> String {
-    fmt_size_dec(bytes)
-}
-
 /// «1 234 567».
 pub fn grp(n: u64) -> String {
     let s = n.to_string();
     let mut out = String::new();
     let bytes = s.as_bytes();
     for (i, c) in bytes.iter().enumerate() {
-        if i > 0 && (bytes.len() - i) % 3 == 0 {
+        if i > 0 && (bytes.len() - i).is_multiple_of(3) {
             out.push(' ');
         }
         out.push(*c as char);
@@ -725,11 +720,6 @@ pub fn fmt_dur(secs: u64) -> String {
     } else {
         format!("{}:{}:{:02}", secs / 3600, (secs % 3600) / 60, secs % 60)
     }
-}
-
-/// R48: скорость/длительность/размер с учётом языка интерфейса.
-pub fn fmt_speed_l(bytes_per_sec: f64, lang: crate::i18n::Lang) -> String {
-    crate::i18n::S::speed_l(lang, &fmt_speed(bytes_per_sec))
 }
 
 pub fn fmt_dur_l(secs: u64, lang: crate::i18n::Lang) -> String {

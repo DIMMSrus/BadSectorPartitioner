@@ -1,26 +1,42 @@
-name: ci
+name: CI
 
 on:
   push:
     branches: [main]
   pull_request:
 
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
-  windows:
+  test:
+    name: Test & lint (Ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust with clippy
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      # Все 59 тестов (фича gui подключает модуль GUI и i18n-паритет).
+      - name: Run tests
+        run: cargo test --features gui
+
+      # Строгий линтер; --all-features добавляет к --all-targets и код GUI.
+      - name: Clippy (deny warnings)
+        run: cargo clippy --all-targets --all-features -- -D warnings
+
+  vendor:
+    name: Vendor integrity (Windows)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
 
-      - uses: dtolnay/rust-toolchain@stable
-
-      - name: Verify vendored smartmontools binaries (pinned SHA-256)
-        run: powershell -ExecutionPolicy Bypass -File scripts/check_vendor.ps1
-
-      - name: Unit tests (CLI core)
-        run: cargo test --release
-
-      - name: Build CLI
-        run: cargo build --release
-
-      - name: Type-check GUI
-        run: cargo check --release --features gui
+      # Целостность зашитого smartctl (sha256-список в docs/VENDOR.md).
+      # Скрипт из комплаенс-слоя репозитория; обязателен к мерджу вместе
+      # с этим workflow.
+      - name: Check bundled smartctl hashes
+        shell: pwsh
+        run: ./scripts/check_vendor.ps1

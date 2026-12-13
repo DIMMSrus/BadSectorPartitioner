@@ -57,7 +57,7 @@ fn align_down(v: u64, align: u64) -> u64 {
     v - (v % align)
 }
 fn align_up(v: u64, align: u64) -> u64 {
-    if v % align == 0 {
+    if v.is_multiple_of(align) {
         v
     } else {
         v + (align - v % align)
@@ -70,7 +70,9 @@ pub fn build_plan(
     min_partition_bytes: u64,
     align_bytes: u64,
 ) -> PartitionPlan {
-    let sector = report.sector_size;
+    // Отчёт приходит из JSON: защита от испорченного файла с sector_size = 0
+    // (иначе дальше — деление на ноль и падение).
+    let sector = report.sector_size.max(1);
     let total = report.total_sectors;
     let margin_sectors = margin_bytes / sector;
     let align_sectors = (align_bytes / sector).max(1);
@@ -83,7 +85,7 @@ pub fn build_plan(
         .iter()
         .map(|r| {
             let s = r.start_lba.saturating_sub(margin_sectors);
-            let e = (r.end_lba + margin_sectors).min(total.saturating_sub(1));
+            let e = (r.end_lba.saturating_add(margin_sectors)).min(total.saturating_sub(1));
             (s, e)
         })
         .collect();
@@ -93,7 +95,7 @@ pub fn build_plan(
     for (s, e) in forbidden {
         if let Some(last) = merged.last_mut() {
             let last: &mut (u64, u64) = last;
-            if s <= last.1 + 1 {
+            if s <= last.1.saturating_add(1) {
                 last.1 = last.1.max(e);
                 continue;
             }
@@ -102,9 +104,12 @@ pub fn build_plan(
     }
 
     // --- Шаг 3: здоровые промежутки = кандидаты в разделы ---
-    // Резерв под GPT: первые 34 сектора + последние 33 сектора диска.
-    let gpt_reserve_start = 34u64;
-    let gpt_reserve_end = total.saturating_sub(34);
+    // Резерв под GPT: Protective MBR + заголовок + записи в начале диска и
+    // резервные записи + резервный заголовок в конце. Расчёт динамический —
+    // корректен и для 512-байтных секторов (классические 34/33), и для 4Kn
+    // (записи занимают 4 сектора вместо 32) — R51.
+    let gpt_reserve_start = crate::partition::gpt_first_usable(sector);
+    let gpt_reserve_end = crate::partition::gpt_last_usable(total, sector);
     let mut candidates: Vec<(u64, u64)> = Vec::new();
     let mut cursor = gpt_reserve_start;
     for (s, e) in &merged {
@@ -113,7 +118,7 @@ pub fn build_plan(
         }
         cursor = (*e + 1).max(cursor);
     }
-    if cursor < gpt_reserve_end {
+    if gpt_reserve_end >= gpt_reserve_start && cursor <= gpt_reserve_end {
         candidates.push((cursor, gpt_reserve_end));
     }
 
@@ -134,6 +139,14 @@ pub fn build_plan(
         let a_start = align_up(s, align_sectors);
         let a_end = align_down(e + 1, align_sectors).saturating_sub(1);
         if a_end < a_start {
+            // Промежуток исчез после выравнивания — не теряем его молча (R51).
+            skipped.push(SkippedRange {
+                start_lba: s,
+                end_lba: e,
+                size_mib: ((e - s + 1) * sector) / (1024 * 1024),
+                reason: "промежуток исчез после выравнивания".into(),
+                reason_en: "gap vanished after alignment".into(),
+            });
             continue;
         }
         let size = (a_end - a_start + 1) * sector;
@@ -207,11 +220,9 @@ pub fn build_plan(
         warnings_en.push("More than 128 partitions — GPT does not support that many. Increase margin/min-size.".into());
     }
 
-    let table_type = if report.disk_size_bytes > 2 * 1024u64 * 1024 * 1024 * 1024 || partitions.len() > 4 {
-        "GPT".to_string()
-    } else {
-        "GPT".to_string() // по умолчанию всегда GPT — современно и без лимита 2 ТБ
-    };
+    // Планировщик всегда предлагает GPT — без лимита 2 ТБ и 4 разделов.
+    // MBR остаётся выбором пользователя в GUI; write_mbr сам отклонит диск > 2 ТБ.
+    let table_type = "GPT".to_string();
 
     PartitionPlan {
         disk_path: report.disk_path.clone(),
@@ -296,6 +307,128 @@ mod tests {
         for s in &plan.skipped {
             assert!(!s.reason.is_empty());
             assert!(!s.reason_en.is_empty());
+        }
+    }
+}
+
+#[cfg(test)]
+mod r51_tests {
+    use super::*;
+    use crate::scanner::{ScanAction, ScanReport};
+
+    fn rep(total: u64, sector: u64, bad: Vec<u64>) -> ScanReport {
+        let mut r = ScanReport::new(
+            r"\\.\PHYSICALDRIVE0".to_string(),
+            total * sector,
+            sector,
+            ScanAction::Ignore,
+        );
+        r.total_sectors = total;
+        r.bad_sectors = bad;
+        r.finalize_ranges();
+        r
+    }
+
+    /// R51: испорченный scan.json с sector_size = 0 не должен паниковать.
+    #[test]
+    fn sector0_report_no_panic() {
+        let r = rep(100_000, 0, vec![50_000]);
+        let plan = build_plan(&r, 16 * 1024 * 1024, 100 * 1024 * 1024, 1024 * 1024);
+        assert!(plan.partitions.is_empty() || !plan.partitions.is_empty()); // просто дожили
+        assert!(!plan.warnings.is_empty());
+    }
+
+    /// R51: битые сектора в зоне GPT-резерва (LBA 0..34) — план строится,
+    /// ни один раздел не залезает в резерв заголовков.
+    #[test]
+    fn bad_in_gpt_head_zone() {
+        let total = 2_000_000u64;
+        let r = rep(total, 512, vec![3, 5, 40]);
+        let plan = build_plan(&r, 0, 1024 * 1024, 1024 * 1024);
+        for p in &plan.partitions {
+            assert!(p.start_lba >= 34, "раздел не может начинаться до LBA 34: {}", p.start_lba);
+        }
+    }
+
+    /// R51: битые сектора в самом конце (зона резервного GPT) — план строится,
+    /// разделы не выходят за last usable.
+    #[test]
+    fn bad_in_gpt_tail_zone() {
+        let total = 2_000_000u64;
+        let r = rep(total, 512, vec![total - 3, total - 5]);
+        let plan = build_plan(&r, 0, 1024 * 1024, 1024 * 1024);
+        for p in &plan.partitions {
+            assert!(p.end_lba <= total - 34, "раздел залез в резерв: {}", p.end_lba);
+        }
+    }
+
+    /// R51: диск из 100% бэдов — разделов нет, есть честное предупреждение, паники нет.
+    #[test]
+    fn fully_bad_disk() {
+        let total = 5000u64;
+        let bad: Vec<u64> = (0..total).collect();
+        let r = rep(total, 512, bad);
+        let plan = build_plan(&r, 16 * 1024 * 1024, 100 * 1024 * 1024, 1024 * 1024);
+        assert!(plan.partitions.is_empty());
+        assert!(plan
+            .warnings
+            .iter()
+            .any(|w| w.contains("Нельзя") || w.contains("нельзя") || w.contains("здорового")));
+    }
+
+    /// R51: перекрытие маржи соседних зон — зоны сливаются в одну пропускную.
+    #[test]
+    fn margin_overlap_merges() {
+        let total = 2_000_000u64;
+        let r = rep(total, 512, vec![500_000, 500_100]);
+        let plan = build_plan(&r, 16 * 1024 * 1024, 1024 * 1024, 1024 * 1024);
+        let merged_zones = plan
+            .skipped
+            .iter()
+            .filter(|s| s.reason == "битые сектора + запас")
+            .count();
+        assert_eq!(merged_zones, 1, "две близкие зоны должны слиться маржой в одну");
+    }
+
+    /// R51: маржа у края диска не уходит в минус и не за пределы диска.
+    #[test]
+    fn margin_clamped_at_edges() {
+        let total = 2_000_000u64;
+        let r = rep(total, 512, vec![3, total - 4]);
+        let plan = build_plan(&r, 16 * 1024 * 1024, 1024 * 1024, 1024 * 1024);
+        for s in &plan.skipped {
+            assert!(s.end_lba < total, "зона за пределами диска");
+        }
+    }
+
+    /// R51: здоровая щель меньше минимального раздела попадает в skipped с причиной.
+    #[test]
+    fn tiny_gap_is_skipped_with_reason() {
+        let total = 2_000_000u64;
+        // маржа 4096 секторов (1 МиБ) с каждой стороны; между бэдами щель ~91 800
+        // секторов (~45 МиБ) — больше маржи (зоны не сливаются), но меньше 100 МиБ
+        let r = rep(total, 512, vec![1_000_000, 1_100_000]);
+        let plan = build_plan(&r, 1024 * 1024, 100 * 1024 * 1024, 1024 * 1024);
+        assert_eq!(plan.partitions.len(), 2, "два больших здоровых куска");
+        assert!(plan
+            .skipped
+            .iter()
+            .any(|s| s.reason.contains("слишком мал") || s.reason_en.contains("too small")));
+    }
+
+    /// R51: 4Kn — GPT-резерв динамический (записи занимают 4 сектора, а не 32).
+    #[test]
+    fn plan_4kn_dynamic_reserve() {
+        let total = 100_000u64;
+        assert_eq!(crate::partition::gpt_first_usable(4096), 6);
+        assert_eq!(crate::partition::gpt_last_usable(total, 4096), total - 6);
+        assert_eq!(crate::partition::gpt_first_usable(512), 34);
+        assert_eq!(crate::partition::gpt_last_usable(total, 512), total - 34);
+        let r = rep(total, 4096, vec![50_000]);
+        let plan = build_plan(&r, 4 * 1024 * 1024, 8 * 1024 * 1024, 1024 * 1024);
+        for p in &plan.partitions {
+            assert!(p.start_lba >= 6, "4Kn: раздел не может начинаться раньше LBA 6");
+            assert!(p.end_lba <= total - 6);
         }
     }
 }

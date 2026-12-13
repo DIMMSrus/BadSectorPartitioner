@@ -1,4 +1,4 @@
-//! Локализация R46–R50 (версия 1.1.3): русский + английский, переключение на лету.
+//! Локализация R46–R51 (версия 1.1.4): русский + английский, переключение на лету.
 //!
 //! Строго типизированный словарь без внешних крейтов: компилятор гарантирует,
 //! что у каждого ключа есть оба перевода. Строки с параметрами — функции,
@@ -9,17 +9,12 @@
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[derive(Default, Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Lang {
+    #[default]
     Ru,
     En,
-}
-
-impl Default for Lang {
-    fn default() -> Self {
-        Self::Ru
-    }
 }
 
 impl Lang {
@@ -87,11 +82,14 @@ pub fn detect_lang() -> Lang {
     }
     #[cfg(not(windows))]
     {
-        std::env::var("LANG")
+        let lang_ru = std::env::var("LANG")
             .map(|l| l.to_lowercase().starts_with("ru"))
-            .unwrap_or(false)
-            .then_some(Lang::Ru)
-            .unwrap_or(Lang::En)
+            .unwrap_or(false);
+        if lang_ru {
+            Lang::Ru
+        } else {
+            Lang::En
+        }
     }
 }
 
@@ -1490,7 +1488,7 @@ impl S {
 
     /// Перевод тега тома («Система», «Загрузка», «Файл подкачки», «Активен»,
     /// «Аварийный дамп памяти»); неизвестный тег возвращается как есть.
-    pub fn part_tag<'a>(l: Lang, tag: &'a str) -> &'a str {
+    pub fn part_tag(l: Lang, tag: &str) -> &str {
         match (l, tag) {
             (Lang::En, "Система") => "System",
             (Lang::En, "Загрузка") => "Boot",
@@ -1516,7 +1514,7 @@ impl S {
     }
 
     /// Схема разделов/строки wininfo без таблицы (EN-замены известных строк).
-    pub fn scheme_l<'a>(l: Lang, s: &'a str) -> &'a str {
+    pub fn scheme_l(l: Lang, s: &str) -> &str {
         match (l, s) {
             (Lang::En, "Без таблицы (NTFS)") => "No table (NTFS)",
             (Lang::En, "Без таблицы (exFAT)") => "No table (exFAT)",
@@ -1959,12 +1957,11 @@ mod tests {
     fn r46_settings_roundtrip() {
         let dir = std::env::temp_dir().join(format!("bs_i18n_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let mut st = Settings::default();
-        st.lang = Some(Lang::En);
+        let st = Settings { lang: Some(Lang::En) };
         st.save(&dir);
         assert!(Settings::path(&dir).exists());
         assert_eq!(Settings::load(&dir).lang, Some(Lang::En));
-        st.lang = Some(Lang::Ru);
+        let st = Settings { lang: Some(Lang::Ru) };
         st.save(&dir);
         assert_eq!(Settings::load(&dir).lang, Some(Lang::Ru));
         std::fs::remove_dir_all(&dir).ok();
@@ -2114,7 +2111,7 @@ mod tests {
                 assert!(!S::nav_title(l, n).is_empty());
                 assert!(!S::nav_sub(l, n).is_empty());
             }
-            assert!(!S::window_title(l, "1.1.3").is_empty());
+            assert!(!S::window_title(l, "1.1.4").is_empty());
             assert!(!S::fmt_hint(l).is_empty());
             assert!(!S::confirm_prompt(l).is_empty());
         }

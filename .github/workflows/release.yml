@@ -1,0 +1,40 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install MinGW cross toolchain
+        run: sudo apt-get update && sudo apt-get install -y mingw-w64
+
+      - name: Install Rust with Windows GNU target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-gnu
+
+      - name: Build GUI (Windows exe)
+        run: cargo build --release --features gui --target x86_64-pc-windows-gnu
+
+      - name: Rename artifact (BadSectorPartitioner-<version>.exe)
+        run: |
+          VER=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
+          cp target/x86_64-pc-windows-gnu/release/badsector-gui.exe "BadSectorPartitioner-${VER}.exe"
+          echo "ARTIFACT=BadSectorPartitioner-${VER}.exe" >> "$GITHUB_ENV"
+
+      - name: Create GitHub Release and attach exe
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ env.ARTIFACT }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true

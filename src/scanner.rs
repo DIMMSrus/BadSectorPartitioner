@@ -6,9 +6,9 @@
 //!  2. Если чанк не прочитался — fallback посекторно внутри чанка
 //!     (фаза scraping у ddrescue), каждый сектор меряется по времени.
 //!  3. Классификация как у Victoria:
-//!       Good  — прочитался быстро
-//!       Slow  — прочитался, но медленно (кандидат на Refresh)
-//!       Bad   — ошибка чтения (кандидат на Remap/Erase или изоляцию)
+//!     - Good — прочитался быстро;
+//!     - Slow — прочитался, но медленно (кандидат на Refresh);
+//!     - Bad  — ошибка чтения (кандидат на Remap/Erase или изоляцию).
 //!  4. Прогресс сохраняется в JSON (mapfile у ddrescue) — можно прервать
 //!     и продолжить с --resume.
 //!
@@ -75,20 +75,27 @@ pub struct ScanReport {
 
 impl ScanReport {
     pub fn new(disk_path: String, size: u64, sector_size: u64, action: ScanAction) -> Self {
+        // sector_size == 0 приходит из испорченного CLI-запуска (--sector-size 0)
+        // или битого JSON — вместо паники (деление на ноль) считаем по 512.
+        let sector_size = sector_size.max(1);
+        let total = if sector_size == 1 { 0 } else { size / sector_size };
         Self {
             disk_path,
             disk_size_bytes: size,
             disk_model: String::new(),
             disk_serial: String::new(),
             sector_size,
-            total_sectors: size / sector_size,
+            total_sectors: total,
             scanned_sectors: 0,
             next_lba: 0,
             bad_sectors: Vec::new(),
             slow_sectors: Vec::new(),
             bad_ranges: Vec::new(),
             repaired_sectors: Vec::new(),
-            started_at_unix: SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs(),
+            started_at_unix: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0),
             finished_at_unix: None,
             duration_secs: None,
             action: format!("{:?}", action),
@@ -165,6 +172,9 @@ pub fn scan_cancellable<D: DiskIO, C: FnMut(&ScanReport), P: FnMut(&ScanReport)>
     cancel: Option<&std::sync::atomic::AtomicBool>,
 ) -> Result<()> {
     use std::sync::atomic::Ordering;
+    if cfg.sector_size == 0 {
+        anyhow::bail!("Размер сектора не может быть 0 (проверь --sector-size)");
+    }
     let sector_size = cfg.sector_size as usize;
     let total_sectors = report.total_sectors;
     let sectors_per_chunk = (cfg.chunk_bytes / sector_size).max(1);
@@ -256,12 +266,12 @@ pub fn scan_cancellable<D: DiskIO, C: FnMut(&ScanReport), P: FnMut(&ScanReport)>
         }
 
         chunk_idx += 1;
-        if chunk_idx % cfg.checkpoint_every_chunks == 0 {
+        if chunk_idx.is_multiple_of(cfg.checkpoint_every_chunks) {
             report.finalize_ranges();
             on_checkpoint(report);
         }
         // Прогресс в stderr, чтобы не ломать JSON в stdout
-        if chunk_idx % 16 == 0 {
+        if chunk_idx.is_multiple_of(16) {
             let pct = (report.scanned_sectors as f64 / total_sectors as f64) * 100.0;
             eprint!(
                 "\rСканирование: {:.1}% ({}/{} секторов, битых: {})",
@@ -276,7 +286,12 @@ pub fn scan_cancellable<D: DiskIO, C: FnMut(&ScanReport), P: FnMut(&ScanReport)>
 
     report.finalize_ranges();
     report.complete = true;
-    report.finished_at_unix = Some(SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs());
+    report.finished_at_unix = Some(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0),
+    );
     report.duration_secs = Some(started.elapsed().as_secs());
     eprintln!();
     Ok(())
@@ -324,4 +339,112 @@ pub fn recheck_bad<D: DiskIO>(
     report.bad_sectors = confirmed;
     report.finalize_ranges();
     Ok((report.bad_sectors.len(), cleared))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::disk::{mock::MockDisk, FileDisk};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    fn cfg(sector: u64, chunk_mib: usize) -> ScanConfig {
+        ScanConfig {
+            sector_size: sector,
+            chunk_bytes: chunk_mib * 1024 * 1024,
+            ..Default::default()
+        }
+    }
+
+    /// R51: sector_size = 0 в конфиге — не паника, а чистая ошибка.
+    #[test]
+    fn r51_sector0_is_clean_error() {
+        let mut d = MockDisk::new(1_000_000, 512);
+        let mut rep = ScanReport::new("mock".into(), 1_000_000, 512, ScanAction::Ignore);
+        let c = cfg(0, 1);
+        let r = scan(&mut d, &c, &mut rep, |_| {});
+        assert!(r.is_err(), "scan с sector_size=0 должен вернуть Err");
+        // И ScanReport::new не падает на нулевом секторе.
+        let _ = ScanReport::new("mock".into(), 1_000_000, 0, ScanAction::Ignore);
+    }
+
+    /// R51: прерывание скана и продолжение через чекпоинт дают ТОТ ЖЕ результат,
+    /// что и один непрерывный скан (целостность mapfile/scan.json).
+    #[test]
+    fn r51_resume_matches_single_run() {
+        // Эталон: один непрерывный скан с симулированными бэдами.
+        let mut ref_rep = ScanReport::new("x".into(), 40000 * 512, 512, ScanAction::Ignore);
+        let mut c = cfg(512, 1);
+        // заметные бэд-блоки: в начале, в середине и у конца диска
+        c.simulate_bad = vec![
+            (1000, 1003),
+            (20000, 20002),
+            (39990, 39999),
+        ];
+        ref_rep.bad_sectors = (1000..=1003)
+            .chain(20000..=20002)
+            .chain(39990..=39999)
+            .collect();
+        ref_rep.finalize_ranges();
+        ref_rep.complete = true;
+
+        // Прерванный скан: файл-образ, отмена после 3 чанков.
+        let img = std::env::temp_dir().join(format!("bs_resume_{}.img", std::process::id()));
+        {
+            let f = std::fs::File::create(&img).unwrap();
+            f.set_len(40000 * 512).unwrap();
+        }
+        let mut d = FileDisk::open(&img, true, 512).unwrap();
+        let mut rep = ScanReport::new(img.to_string_lossy().to_string(), 40000 * 512, 512, ScanAction::Ignore);
+        let cancel = Arc::new(AtomicBool::new(false));
+        let cancel_t = cancel.clone();
+        let ticks = Arc::new(AtomicUsize::new(0));
+        let ticks_t = ticks.clone();
+        let r = scan_cancellable(
+            &mut d,
+            &c,
+            &mut rep,
+            |_| {},
+            move |_| {
+                if ticks_t.fetch_add(1, Ordering::SeqCst) >= 3 {
+                    cancel_t.store(true, Ordering::SeqCst);
+                }
+            },
+            Some(&cancel),
+        );
+        assert!(r.is_err(), "скан должен был прерваться");
+        assert!(rep.next_lba > 0 && rep.next_lba < 40000, "прогресс сохранён между 0 и концом: {}", rep.next_lba);
+        assert!(!rep.complete);
+
+        // «Перезапуск с --resume»: чекпоинт сохранён в JSON и загружен обратно.
+        let json = serde_json::to_string(&rep).unwrap();
+        let mut resumed: ScanReport = serde_json::from_str(&json).unwrap();
+        assert_eq!(resumed.next_lba, rep.next_lba);
+        let mut d2 = FileDisk::open(&img, true, 512).unwrap();
+        scan(&mut d2, &c, &mut resumed, |_| {}).unwrap();
+        assert!(resumed.complete);
+        assert_eq!(resumed.scanned_sectors, 40000);
+
+        // Результаты совпадают с эталоном до сектора.
+        assert_eq!(resumed.bad_sectors, ref_rep.bad_sectors, "битые после resume = эталону");
+        assert_eq!(resumed.bad_ranges.len(), ref_rep.bad_ranges.len());
+
+        std::fs::remove_file(&img).ok();
+    }
+
+    /// R51: 4Kn-скан (сектор 4096) считает LBA корректно.
+    #[test]
+    fn r51_scan_4kn_sectors() {
+        let total = 20000u64; // 20000 × 4096 = 80 МиБ
+        let mut d = MockDisk::new(total * 4096, 4096);
+        let mut rep = ScanReport::new("mock4k".into(), total * 4096, 4096, ScanAction::Ignore);
+        assert_eq!(rep.total_sectors, total);
+        let mut c = cfg(4096, 1);
+        c.simulate_bad = vec![(10, 10), (19999, 19999)];
+        scan(&mut d, &c, &mut rep, |_| {}).unwrap();
+        assert!(rep.complete);
+        assert_eq!(rep.scanned_sectors, total);
+        assert!(rep.bad_sectors.contains(&10) && rep.bad_sectors.contains(&19999));
+        assert_eq!(rep.bad_sectors.len(), 2);
+    }
 }

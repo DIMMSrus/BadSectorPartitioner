@@ -203,6 +203,23 @@ fn main() -> Result<()> {
             let mut report = if resume && output.exists() {
                 let txt = std::fs::read_to_string(&output)?;
                 let r: ScanReport = serde_json::from_str(&txt)?;
+                // R51: чекпоинт валиден, только если он с этого же диска, с тем же
+                // размером сектора и укладывается в фактический размер диска.
+                if r.sector_size != sector_size {
+                    anyhow::bail!(
+                        "Чекпоинт {} сделан с размером сектора {}, а сейчас указан {} — продолжение невозможно. Запусти скан заново без --resume.",
+                        output.display(), r.sector_size, sector_size
+                    );
+                }
+                if r.disk_size_bytes != size {
+                    anyhow::bail!(
+                        "Чекпоинт {} сделан с диска на {} байт, а сейчас диск {} байт — продолжение невозможно.",
+                        output.display(), r.disk_size_bytes, size
+                    );
+                }
+                if r.next_lba > r.total_sectors {
+                    anyhow::bail!("Чекпоинт повреждён: next_lba {} больше total_sectors {}.", r.next_lba, r.total_sectors);
+                }
                 println!("Продолжаю с LBA {} (уже найдено битых: {})", r.next_lba, r.bad_sectors.len());
                 r
             } else {
@@ -291,11 +308,26 @@ fn main() -> Result<()> {
             }
 
             let mut d = FileDisk::open(&disk, false, sector_size)?;
+            if d.size_bytes() < plan.disk_size_bytes {
+                // План с большего диска на меньший = запись уйдёт за край диска
+                // и оборвётся на середине. Отказываемся ДО записи (R51).
+                anyhow::bail!(
+                    "Размер диска ({}) меньше, чем в плане ({}): план от другого диска. Запись отклонена.",
+                    d.size_bytes(),
+                    plan.disk_size_bytes
+                );
+            }
             if d.size_bytes() != plan.disk_size_bytes {
                 eprintln!("⚠️  Размер диска ({}) не совпадает с планом ({}). Продолжаю по плану...", d.size_bytes(), plan.disk_size_bytes);
             }
-            partition::write_gpt(&mut d, &plan)?;
-            println!("\n✅ GPT записан. Теперь создай файловые системы, например:");
+            // R51: тип таблицы берём из плана (раньше CLI всегда писал GPT,
+            // даже если план был построен как MBR).
+            match plan.table_type.as_str() {
+                "MBR" => partition::write_mbr(&mut d, &plan)?,
+                _ => partition::write_gpt(&mut d, &plan)?,
+            }
+            let kind = if plan.table_type == "MBR" { "MBR" } else { "GPT" };
+            println!("\n✅ {kind} записан и подтверждён перечитыванием. Теперь создай файловые системы, например:");
             println!("   Linux:  mkfs.ext4 /dev/sdX1, mkfs.ext4 /dev/sdX2, ...");
             println!("   Windows: отформатируй разделы в «Управлении дисками» (НЕ делай «Инициализировать диск»!)");
             Ok(())

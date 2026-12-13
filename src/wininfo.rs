@@ -104,6 +104,7 @@ impl DiskLayout {
 }
 
 /// Название типа раздела MBR по-русски. Возвращает (название, служебный?).
+#[cfg_attr(not(windows), allow(dead_code))] // вызовы за cfg(windows)
 fn mbr_type_name(t: u8) -> (&'static str, &'static str, bool) {
     match t {
         0x01 | 0x04 | 0x06 => ("Основной раздел", "Primary partition", false),
@@ -124,6 +125,7 @@ fn mbr_type_name(t: u8) -> (&'static str, &'static str, bool) {
 }
 
 /// Название типа раздела GPT по-русски. Возвращает (название, служебный?).
+#[cfg_attr(not(windows), allow(dead_code))] // вызовы за cfg(windows)
 fn gpt_type_name(guid: &str) -> (&'static str, &'static str, bool) {
     match guid {
         "c12a7328-f81f-11d2-ba4b-00a0c93ec93b" => ("Система (EFI)", "EFI System", false),
@@ -140,6 +142,7 @@ fn gpt_type_name(guid: &str) -> (&'static str, &'static str, bool) {
 }
 
 /// GPT GUID из 16 байт в стандартном текстовом виде.
+#[cfg_attr(not(windows), allow(dead_code))] // вызовы за cfg(windows)
 fn fmt_guid(b: &[u8]) -> String {
     if b.len() < 16 {
         return String::new();
@@ -1225,6 +1228,7 @@ pub fn mock_disk_layout(disk_number: u32, disk_size: u64) -> Option<DiskLayout> 
 /// Признаки: шина 14 (Virtual) / 15 (FileBacked) или «virtual» в модели
 /// («Msft Virtual Disk», «Virtual HD»…). Показывать их в списке нельзя:
 /// они появляются-исчезают на лету и только путают (R45).
+#[cfg_attr(not(windows), allow(dead_code))] // вызовы за cfg(windows)
 fn is_virtual_disk(model: &str, bus_type: u32) -> bool {
     const BUS_VIRTUAL: u32 = 14;
     const BUS_FILEBACKED: u32 = 15;
@@ -1235,6 +1239,7 @@ fn is_virtual_disk(model: &str, bus_type: u32) -> bool {
 
 /// Картридер ли по строке дескриптора? Там карты памяти, а не ATA-диск —
 /// SAT-опрос не имеет смысла (R37).
+#[cfg_attr(not(windows), allow(dead_code))] // вызовы за cfg(windows)
 fn is_card_reader_model(model: &str) -> bool {
     let m = model.trim().to_lowercase();
     m.contains("card reader")
@@ -1305,6 +1310,7 @@ fn identity_for(path: &str, size: u64, desc_model: &str, desc_serial: &str) -> (
 /// Выбрать серийник для привязки чекпоинтов: дескриптор моста может быть пустым
 /// или «подушечным» (мост подставляет свой номер с набивкой, напр.
 /// «334336565954_____________») — тогда берём серийник самого диска из SAT-IDENTIFY.
+#[cfg_attr(not(windows), allow(dead_code))] // вызовы за cfg(windows)
 fn better_serial(desc_serial: &str, ident_serial: &str) -> String {
     let t = desc_serial.trim();
     if !t.is_empty() && t.chars().count() <= 20 {
@@ -1318,6 +1324,11 @@ fn better_serial(desc_serial: &str, ident_serial: &str) -> String {
 /// диска (smartctl, до ~4 с на мост, результат кэшируется). Стартовый вызов GUI
 /// делает false (окно не должно ждать), фоновое «Обновить список» — true.
 pub fn enumerate(probe_identity: bool) -> Vec<DriveInfo> {
+    #[cfg(not(windows))]
+    {
+        // На Linux ветки опроса мостов за cfg(windows) — гасим «неиспользуемый».
+        let _ = probe_identity;
+    }
     let mut out = Vec::new();
 
     // Тестовый файл-образ (для разработки и для скана образа без прав).

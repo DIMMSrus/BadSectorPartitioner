@@ -6,7 +6,7 @@ mod widgets;
 
 use crate::disk::{FileDisk, DiskIO};
 use crate::partition;
-use crate::planner::{self, PartitionPlan, PlannedPartition};
+use crate::planner::{self, PartitionPlan};
 use crate::scanner::{self, ScanAction, ScanConfig, ScanReport};
 use crate::smart::{self, SmartLevel, SmartSummary};
 use crate::wininfo::{self, DriveInfo};
@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use theme::{
     ACCENT, ACCENT_BORDER, ACCENT_DARK, ACCENT_PRESS, BG, CARD, CARD_HOVER, CONTROL_BG, DANGER,
-    DANGER_BORDER, DANGER_DARK, DANGER_TEXT, DIM, DISABLED_TEXT, INPUT, MAP_UNSCANNED, OK,
+    DANGER_BORDER, DANGER_DARK, DANGER_TEXT, DIM, DISABLED_TEXT, MAP_UNSCANNED, OK,
     OK_BORDER, OK_DARK, OK_TEXT, PANEL, STROKE, STROKE_STRONG, TEXT, WARN, WARN_BORDER, WARN_DARK,
     WARN_TEXT,
 };
@@ -60,9 +60,6 @@ struct ScanWorker {
     rx: Receiver<ScanEvent>,
     cancelling: bool,
     sector_size: u64,
-    /// Сектора, прочитанные до этого запуска (продолжение скана) — чтобы
-    /// скорость считалась только по новой работе, без базы прошлого запуска.
-    base_scanned: u64,
 }
 
 struct SmartJob {
@@ -606,11 +603,10 @@ impl App {
 
         // База продолжения: сколько уже прочитано и сколько времени шло в прошлых
         // запусках — для честной скорости и суммарного «Времени скана» (R25).
-        let (mut base_scanned, mut base_duration) = (0u64, 0u64);
+        let mut base_duration = 0u64;
         if resume {
             if let Ok(t) = std::fs::read_to_string(&out) {
                 if let Ok(r) = serde_json::from_str::<ScanReport>(&t) {
-                    base_scanned = r.scanned_sectors;
                     base_duration = r.duration_secs.unwrap_or(0);
                 }
             }
@@ -632,10 +628,17 @@ impl App {
             };
             let size = disk.size_bytes();
             let mut report = if resume {
+                // R51: подхватываем чекпоинт только если он с того же диска, с тем
+                // же сектором и укладывается в фактический размер — иначе новый скан.
                 std::fs::read_to_string(&out)
                     .ok()
                     .and_then(|t| serde_json::from_str::<ScanReport>(&t).ok())
-                    .filter(|r| r.disk_path == path)
+                    .filter(|r| {
+                        r.disk_path == path
+                            && r.sector_size == sector
+                            && r.disk_size_bytes == size
+                            && r.next_lba <= r.total_sectors
+                    })
                     .unwrap_or_else(|| ScanReport::new(path.clone(), size, sector, action))
             } else {
                 ScanReport::new(path.clone(), size, sector, action)
@@ -706,7 +709,6 @@ impl App {
             rx,
             cancelling: false,
             sector_size: sector,
-            base_scanned,
         });
     }
 
@@ -769,7 +771,6 @@ impl App {
             rx,
             cancelling: false,
             sector_size: sector,
-            base_scanned: 0,
         });
     }
 
@@ -939,19 +940,19 @@ impl App {
             .frame(
                 egui::Frame::none()
                     .fill(PANEL)
-                    .stroke(egui::Stroke::new(1.0, STROKE))
-                    .inner_margin(egui::Margin::symmetric(16.0, 0.0)),
+                    .stroke(egui::Stroke::new(1.0f32, STROKE))
+                    .inner_margin(egui::Margin::symmetric(16.0f32, 0.0f32)),
             )
             .show(ctx, |ui| {
                 ui.add_space(22.0);
                 ui.horizontal(|ui| {
                     let (r, _) = ui.allocate_exact_size(Vec2::new(36.0, 36.0), Sense::hover());
                     let p = ui.painter();
-                    p.rect_filled(r, Rounding::same(10.0), ACCENT);
+                    p.rect_filled(r, Rounding::same(10.0f32), ACCENT);
                     let bg = ui.fonts(|f| {
                         f.layout_no_wrap(
                             "B".to_string(),
-                            egui::FontId::new(18.5, egui::FontFamily::Name("bold".into())),
+                            egui::FontId::new(18.5f32, egui::FontFamily::Name("bold".into())),
                             Color32::WHITE,
                         )
                     });
@@ -1004,19 +1005,19 @@ impl App {
                     let painter = ui.painter();
 
                     if active {
-                        painter.rect_filled(rect, Rounding::same(10.0), CARD);
+                        painter.rect_filled(rect, Rounding::same(10.0f32), CARD);
                         painter.rect_stroke(
-                            rect.shrink(0.5),
-                            Rounding::same(10.0),
-                            Stroke::new(1.0, STROKE),
+                            rect.shrink(0.5f32),
+                            Rounding::same(10.0f32),
+                            Stroke::new(1.0f32, STROKE),
                         );
                         let bar = Rect::from_min_size(
                             Pos2::new(rect.min.x + 1.0, rect.min.y + 13.0),
                             Vec2::new(3.5, 30.0),
                         );
-                        painter.rect_filled(bar, Rounding::same(2.0), ACCENT);
+                        painter.rect_filled(bar, Rounding::same(2.0f32), ACCENT);
                     } else if hovered {
-                        painter.rect_filled(rect, Rounding::same(10.0), CARD_HOVER);
+                        painter.rect_filled(rect, Rounding::same(10.0f32), CARD_HOVER);
                     }
 
                     let nr = Rect::from_min_size(
@@ -1024,36 +1025,36 @@ impl App {
                         Vec2::new(26.0, 26.0),
                     );
                     let (badge_txt, badge_fg) = if active {
-                        painter.rect_filled(nr, Rounding::same(8.0), ACCENT);
+                        painter.rect_filled(nr, Rounding::same(8.0f32), ACCENT);
                         (st.n().to_string(), Color32::WHITE)
                     } else if done && enabled {
-                        painter.rect_filled(nr, Rounding::same(8.0), OK_DARK);
+                        painter.rect_filled(nr, Rounding::same(8.0f32), OK_DARK);
                         painter.rect_stroke(
-                            nr.shrink(0.5),
-                            Rounding::same(8.0),
-                            Stroke::new(1.0, OK_BORDER),
+                            nr.shrink(0.5f32),
+                            Rounding::same(8.0f32),
+                            Stroke::new(1.0f32, OK_BORDER),
                         );
                         ("✓".to_string(), OK_TEXT)
                     } else if enabled {
-                        painter.rect_filled(nr, Rounding::same(8.0), CARD);
+                        painter.rect_filled(nr, Rounding::same(8.0f32), CARD);
                         painter.rect_stroke(
-                            nr.shrink(0.5),
-                            Rounding::same(8.0),
-                            Stroke::new(1.0, STROKE_STRONG),
+                            nr.shrink(0.5f32),
+                            Rounding::same(8.0f32),
+                            Stroke::new(1.0f32, STROKE_STRONG),
                         );
                         (st.n().to_string(), DIM)
                     } else {
                         painter.rect_stroke(
-                            nr.shrink(0.5),
-                            Rounding::same(8.0),
-                            Stroke::new(1.0, STROKE),
+                            nr.shrink(0.5f32),
+                            Rounding::same(8.0f32),
+                            Stroke::new(1.0f32, STROKE),
                         );
                         (st.n().to_string(), DISABLED_TEXT)
                     };
                     let ng = ui.fonts(|f| {
                         f.layout_no_wrap(
                             badge_txt,
-                            egui::FontId::new(12.5, egui::FontFamily::Name("bold".into())),
+                            egui::FontId::new(12.5f32, egui::FontFamily::Name("bold".into())),
                             badge_fg,
                         )
                     });
@@ -1064,7 +1065,7 @@ impl App {
                     let tg = ui.fonts(|f| {
                         f.layout_no_wrap(
                             title.to_string(),
-                            egui::FontId::new(14.0, egui::FontFamily::Name("bold".into())),
+                            egui::FontId::new(14.0f32, egui::FontFamily::Name("bold".into())),
                             title_color,
                         )
                     });
@@ -1073,7 +1074,7 @@ impl App {
                     let sg = ui.fonts(|f| {
                         f.layout_no_wrap(
                             sub.to_string(),
-                            egui::FontId::new(11.5, egui::FontFamily::Proportional),
+                            egui::FontId::new(11.5f32, egui::FontFamily::Proportional),
                             sub_color,
                         )
                     });
@@ -1094,12 +1095,12 @@ impl App {
                     } else {
                         (WARN_DARK, WARN_BORDER)
                     };
-                    p.rect_filled(rect, Rounding::same(12.0), fill);
-                    p.rect_stroke(rect.shrink(0.5), Rounding::same(12.0), Stroke::new(1.0, border));
+                    p.rect_filled(rect, Rounding::same(12.0f32), fill);
+                    p.rect_stroke(rect.shrink(0.5f32), Rounding::same(12.0f32), Stroke::new(1.0f32, border));
                     let clicked_admin = {
                         let mut clicked = false;
                         ui.allocate_new_ui(
-                            egui::UiBuilder::new().max_rect(rect.shrink(12.0)),
+                            egui::UiBuilder::new().max_rect(rect.shrink(12.0f32)),
                             |ui| {
                                 if !self.admin {
                                     if button_full(ui, true, crate::i18n::S::run_as_admin(self.lang)).clicked() {
@@ -1321,9 +1322,9 @@ impl App {
             let avail = ui.available_width();
             egui::Frame::none()
                 .fill(CARD)
-                .rounding(Rounding::same(10.0))
-                .stroke(Stroke::new(1.0, STROKE))
-                .inner_margin(egui::Margin::symmetric(16.0, 10.0))
+                .rounding(Rounding::same(10.0f32))
+                .stroke(Stroke::new(1.0f32, STROKE))
+                .inner_margin(egui::Margin::symmetric(16.0f32, 10.0f32))
                 .show(ui, |ui| {
                     ui.set_min_width((avail - 32.0).max(0.0));
                     ui.horizontal(|ui| {
@@ -1457,10 +1458,10 @@ impl App {
                     .size(13.0)
                     .color(DIM),
                 );
-            } else if verifying && ghost_button(ui, crate::i18n::S::btn_stop_verify(self.lang)).clicked() {
-                self.stop_scan();
-            } else if !verifying
-                && ghost_button(ui, crate::i18n::S::btn_stop_scan(self.lang)).clicked()
+            } else if (verifying
+                && ghost_button(ui, crate::i18n::S::btn_stop_verify(self.lang)).clicked())
+                || (!verifying
+                    && ghost_button(ui, crate::i18n::S::btn_stop_scan(self.lang)).clicked())
             {
                 self.stop_scan();
             }
@@ -1645,22 +1646,21 @@ impl App {
                     self.plan = None;
                     self.apply_msg = None;
                 }
-                if !rep.complete {
-                    if ghost_button(ui, crate::i18n::S::resume_scan_btn(self.lang)).clicked() {
-                        self.resume = true;
-                        self.start_scan();
-                        self.resume = false;
-                    }
+                if !rep.complete
+                    && ghost_button(ui, crate::i18n::S::resume_scan_btn(self.lang)).clicked()
+                {
+                    self.resume = true;
+                    self.start_scan();
+                    self.resume = false;
                 }
-                if !rep.bad_sectors.is_empty() {
-                    if ghost_button(
+                if !rep.bad_sectors.is_empty()
+                    && ghost_button(
                         ui,
                         crate::i18n::S::recheck_btn(self.lang, rep.bad_sectors.len()),
                     )
                     .clicked()
-                    {
-                        self.start_verify();
-                    }
+                {
+                    self.start_verify();
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if button_on(ui, true, crate::i18n::S::next_plan_btn(self.lang)).clicked() {
@@ -1721,7 +1721,7 @@ impl App {
                     } else {
                         BG
                     };
-                    p.rect_filled(rect, Rounding::same(10.0), bg);
+                    p.rect_filled(rect, Rounding::same(10.0f32), bg);
                     let (sw, sc) = if sel {
                         (1.8f32, ACCENT)
                     } else if resp.hovered() {
@@ -1729,7 +1729,7 @@ impl App {
                     } else {
                         (1.0f32, STROKE)
                     };
-                    p.rect_stroke(rect.shrink(sw * 0.5), Rounding::same(10.0), Stroke::new(sw, sc));
+                    p.rect_stroke(rect.shrink(sw * 0.5f32), Rounding::same(10.0f32), Stroke::new(sw, sc));
 
                     // радио-индикатор в углу карточки режима
                     let rc = Pos2::new(rect.min.x + 20.0, rect.min.y + 21.0);
@@ -1738,7 +1738,7 @@ impl App {
                         rc,
                         6.5,
                         Stroke::new(
-                            if sel { 1.6 } else { 1.3 },
+                            if sel { 1.6f32 } else { 1.3f32 },
                             if sel { ACCENT } else { STROKE_STRONG },
                         ),
                     );
@@ -1749,7 +1749,7 @@ impl App {
                     let tg = ui.fonts(|f| {
                         f.layout_no_wrap(
                             title.to_string(),
-                            egui::FontId::new(14.5, egui::FontFamily::Name("bold".into())),
+                            egui::FontId::new(14.5f32, egui::FontFamily::Name("bold".into())),
                             if sel { TEXT } else { color },
                         )
                     });
@@ -1757,7 +1757,7 @@ impl App {
 
                     let g = p.layout(
                         sub.to_string(),
-                        egui::FontId::new(12.5, egui::FontFamily::Proportional),
+                        egui::FontId::new(12.5f32, egui::FontFamily::Proportional),
                         DIM,
                         rect.width() - 28.0,
                     );
@@ -2114,8 +2114,7 @@ impl App {
                                 .color(DANGER),
                         );
                     }
-                    for i in 0..plan.partitions.len() {
-                        let p = &plan.partitions[i];
+                    for (i, p) in plan.partitions.iter().enumerate() {
                         let mut lbl =
                             self.part_labels.get(i).cloned().unwrap_or_default();
                         ui.horizontal(|ui| {
@@ -2125,7 +2124,7 @@ impl App {
                                 egui::TextEdit::singleline(&mut lbl)
                                     .hint_text(crate::i18n::S::name_hint(self.lang))
                                     .desired_width(170.0)
-                                    .margin(egui::Margin::symmetric(8.0, 5.0))
+                                    .margin(egui::Margin::symmetric(8.0f32, 5.0f32))
                                     .font(egui::FontId::new(
                                         14.0,
                                         egui::FontFamily::Name("bold".into()),
@@ -2364,8 +2363,8 @@ impl App {
                     egui::TextEdit::singleline(&mut self.confirm)
                         .hint_text(crate::i18n::S::confirm_hint(self.lang))
                         .desired_width(120.0)
-                        .margin(egui::Margin::symmetric(10.0, 7.0))
-                        .font(egui::FontId::new(15.0, egui::FontFamily::Name("bold".into()))),
+                        .margin(egui::Margin::symmetric(10.0f32, 7.0f32))
+                        .font(egui::FontId::new(15.0f32, egui::FontFamily::Name("bold".into()))),
                 );
                 if resp.changed() {
                     self.confirm = self.confirm.trim().to_string();
@@ -2664,8 +2663,8 @@ fn render_disk_left_block(
     let h = LAYOUT_HDR_H + LAYOUT_BODY_H;
     let (rect, _) = ui.allocate_exact_size(Vec2::new(W, h), Sense::hover());
     let p = ui.painter_at(rect);
-    p.rect_filled(rect.shrink(0.5), Rounding::same(3.0), CARD);
-    p.rect_stroke(rect.shrink(0.5), Rounding::same(3.0), Stroke::new(1.0_f32, STROKE_STRONG));
+    p.rect_filled(rect.shrink(0.5f32), Rounding::same(3.0f32), CARD);
+    p.rect_stroke(rect.shrink(0.5f32), Rounding::same(3.0f32), Stroke::new(1.0_f32, STROKE_STRONG));
 
     // Строка 1: «Диск N» + бейдж буквы тома; объём (десятичные Гб/Мб) прижат вправо.
     let title = if d.is_file {
@@ -2673,17 +2672,17 @@ fn render_disk_left_block(
     } else {
         crate::i18n::S::card_disk_n(lang, d.number)
     };
-    let title_font = FontId::new(13.2, FontFamily::Name("bold".into()));
+    let title_font = FontId::new(13.2f32, FontFamily::Name("bold".into()));
     let mut x = rect.min.x + 10.0;
     p.text(Pos2::new(x, rect.min.y + 6.0), Align2::LEFT_TOP, &title, title_font.clone(), TEXT);
     x += p.layout_no_wrap(title.clone(), title_font.clone(), TEXT).size().x + 7.0;
     if !d.letters.is_empty() {
-        let f_badge = FontId::new(10.8, FontFamily::Name("bold".into()));
+        let f_badge = FontId::new(10.8f32, FontFamily::Name("bold".into()));
         let g = p.layout_no_wrap(d.letters.clone(), f_badge.clone(), ACCENT_PRESS);
         let bw = (g.size().x + 12.0).max(26.0);
         let badge = Rect::from_min_size(Pos2::new(x, rect.min.y + 6.0), Vec2::new(bw, 17.0));
-        p.rect_filled(badge, Rounding::same(4.0), ACCENT_DARK);
-        p.rect_stroke(badge, Rounding::same(4.0), Stroke::new(1.0_f32, ACCENT_BORDER));
+        p.rect_filled(badge, Rounding::same(4.0f32), ACCENT_DARK);
+        p.rect_stroke(badge, Rounding::same(4.0f32), Stroke::new(1.0_f32, ACCENT_BORDER));
         p.galley(
             Pos2::new(badge.center().x - g.size().x / 2.0, badge.center().y - g.size().y / 2.0),
             g,
@@ -2694,7 +2693,7 @@ fn render_disk_left_block(
         Pos2::new(rect.max.x - 10.0, rect.min.y + 7.5),
         Align2::RIGHT_TOP,
         fmt_size_dec_l(d.size, lang),
-        FontId::new(12.6, FontFamily::Name("bold".into())),
+        FontId::new(12.6f32, FontFamily::Name("bold".into())),
         TEXT,
     );
 
@@ -2706,7 +2705,7 @@ fn render_disk_left_block(
     let pc = p.with_clip_rect(zone);
     let g = p.layout(
         d.display_model().to_string(),
-        FontId::new(10.6, FontFamily::Proportional),
+        FontId::new(10.6f32, FontFamily::Proportional),
         DIM,
         W - 18.0,
     );
@@ -2723,8 +2722,8 @@ fn render_disk_left_block(
     } else {
         crate::i18n::S::card_basic(lang)
     };
-    let type_font = FontId::new(11.4, FontFamily::Proportional);
-    let kind_font = FontId::new(11.4, FontFamily::Name("bold".into()));
+    let type_font = FontId::new(11.4f32, FontFamily::Proportional);
+    let kind_font = FontId::new(11.4f32, FontFamily::Name("bold".into()));
     let dt_x = rect.min.x + 10.0;
     if disk_type.is_empty() {
         p.text(Pos2::new(dt_x, rect.min.y + 45.0), Align2::LEFT_TOP, kind_txt, kind_font, kind_color);
@@ -2750,7 +2749,7 @@ fn render_disk_left_block(
             Pos2::new(rect.min.x + 10.0, rect.min.y + 61.0),
             Align2::LEFT_TOP,
             cap,
-            FontId::new(10.8, FontFamily::Proportional),
+            FontId::new(10.8f32, FontFamily::Proportional),
             DIM,
         );
     }
@@ -2763,7 +2762,7 @@ fn render_disk_left_block(
             Pos2::new(rect.min.x + 21.0, y),
             Align2::LEFT_TOP,
             txt,
-            FontId::new(10.6, FontFamily::Proportional),
+            FontId::new(10.6f32, FontFamily::Proportional),
             col,
         );
     }
@@ -2771,7 +2770,7 @@ fn render_disk_left_block(
 
 /// Короткое имя служебного раздела для узкого блока полосы разметки
 /// (полное «Раздел восстановления» не помещается в минимальную ширину).
-fn short_part_name<'a>(lang: crate::i18n::Lang, title: &'a str) -> &'a str {
+fn short_part_name(lang: crate::i18n::Lang, title: &str) -> &str {
     match (lang, title) {
         (crate::i18n::Lang::Ru, "Раздел восстановления") => "Восст.",
         (crate::i18n::Lang::Ru, "Служебный (MSR)") => "MSR",
@@ -2809,9 +2808,9 @@ fn render_layout_bar(ui: &mut egui::Ui, d: &DriveInfo, lang: crate::i18n::Lang) 
     let (rect, _) = ui.allocate_exact_size(Vec2::new(bar_w, hdr_h + body_h), Sense::hover());
     let p = ui.painter_at(rect);
 
-    let hdr_font = FontId::new(12.6, FontFamily::Name("bold".into()));
-    let body_font = FontId::new(12.6, FontFamily::Proportional);
-    let status_font = FontId::new(11.4, FontFamily::Proportional);
+    let hdr_font = FontId::new(12.6f32, FontFamily::Name("bold".into()));
+    let body_font = FontId::new(12.6f32, FontFamily::Proportional);
+    let status_font = FontId::new(11.4f32, FontFamily::Proportional);
 
     // Ширины сегментов как в «Управлении дисками»: пропорционально объёму, но
     // каждый РАЗДЕЛ получает минимальную ширину — иначе мелкие блоки
@@ -2878,7 +2877,7 @@ fn render_layout_bar(ui: &mut egui::Ui, d: &DriveInfo, lang: crate::i18n::Lang) 
                         egui::pos2(x + 1.0, rect.top()),
                         egui::pos2(x1, rect.top() + hdr_h),
                     ),
-                    Rounding::same(0.0),
+                    Rounding::same(0.0f32),
                     hdr_bg,
                 );
                 p.rect_filled(
@@ -2886,10 +2885,10 @@ fn render_layout_bar(ui: &mut egui::Ui, d: &DriveInfo, lang: crate::i18n::Lang) 
                         egui::pos2(x + 1.0, rect.top() + hdr_h),
                         egui::pos2(x1, rect.bottom()),
                     ),
-                    Rounding::same(0.0),
+                    Rounding::same(0.0f32),
                     CARD,
                 );
-                p.rect_stroke(seg.shrink(0.5), Rounding::same(0.0), Stroke::new(1.0, STROKE_STRONG));
+                p.rect_stroke(seg.shrink(0.5f32), Rounding::same(0.0f32), Stroke::new(1.0f32, STROKE_STRONG));
 
                 // Заголовок тома: «Метка (C:)» / «(C:)» / тип служебного раздела
                 let letter = r.letters.first().cloned().unwrap_or_default();
@@ -3018,7 +3017,7 @@ fn render_layout_bar(ui: &mut egui::Ui, d: &DriveInfo, lang: crate::i18n::Lang) 
                     egui::pos2(x + 1.0, rect.top()),
                     egui::pos2(x1, rect.bottom()),
                 );
-                p.rect_filled(free_bg, Rounding::same(0.0), PANEL);
+                p.rect_filled(free_bg, Rounding::same(0.0f32), PANEL);
                 let pc = p.with_clip_rect(free_bg);
                 let mut hx = free_bg.left() - (free_bg.height());
                 while hx < free_bg.right() {
@@ -3027,7 +3026,7 @@ fn render_layout_bar(ui: &mut egui::Ui, d: &DriveInfo, lang: crate::i18n::Lang) 
                             egui::pos2(hx, free_bg.bottom()),
                             egui::pos2(hx + free_bg.height(), free_bg.top()),
                         ],
-                        Stroke::new(1.0, STROKE_STRONG),
+                        Stroke::new(1.0f32, STROKE_STRONG),
                     );
                     hx += 7.0;
                 }
@@ -3072,7 +3071,7 @@ impl eframe::App for App {
                     .show(ctx, |ui| {
                         egui::Frame::none()
                             .fill(if is_err { theme::DANGER_DARK } else { OK_DARK })
-                            .rounding(Rounding::same(999.0))
+                            .rounding(Rounding::same(999.0f32))
                             .stroke(Stroke::new(
                                 1.0f32,
                                 if is_err { DANGER_BORDER } else { OK_BORDER },
@@ -3083,7 +3082,7 @@ impl eframe::App for App {
                                 spread: 0.0,
                                 color: Color32::from_black_alpha(28),
                             })
-                            .inner_margin(egui::Margin::symmetric(18.0, 10.0))
+                            .inner_margin(egui::Margin::symmetric(18.0f32, 10.0f32))
                             .show(ui, |ui| {
                                 ui.horizontal(|ui| {
                                     status_dot(ui, if is_err { DANGER } else { OK });
@@ -3280,7 +3279,7 @@ fn paint_smart_orb(painter: &egui::Painter, center: Pos2, level: SmartLevel) {
         SmartLevel::Unknown => (STROKE_STRONG, DIM),
     };
     painter.circle_filled(center, 5.8, fill);
-    painter.circle_stroke(center, 5.8, Stroke::new(1.0_f32, rim));
+    painter.circle_stroke(center, 5.8f32, Stroke::new(1.0_f32, rim));
     painter.circle_filled(center - Vec2::new(1.8, 1.8), 1.7, Color32::from_white_alpha(190));
 }
 
@@ -3289,7 +3288,7 @@ fn passport_field_row(ui: &mut egui::Ui, label: &str, value: &str) {
     let w = ui.available_width();
     let p = ui.painter().clone();
     let label_w = 132.0_f32.min(w * 0.44);
-    let font_v = egui::FontId::new(12.4, egui::FontFamily::Name("bold".into()));
+    let font_v = egui::FontId::new(12.4f32, egui::FontFamily::Name("bold".into()));
 
     // Значение укладывается в рамку: сначала замер одной строкой,
     // при нехватке ширины — перенос на 2–3 строки (рамка растёт по высоте).
@@ -3317,10 +3316,10 @@ fn passport_field_row(ui: &mut egui::Ui, label: &str, value: &str) {
         Pos2::new(rect.min.x + label_w, rect.min.y + 1.0),
         Pos2::new(rect.max.x, rect.max.y - 1.0),
     );
-    p.rect_filled(box_rect, Rounding::same(4.5), CARD);
+    p.rect_filled(box_rect, Rounding::same(4.5f32), CARD);
     p.rect_stroke(
-        box_rect.shrink(0.5),
-        Rounding::same(4.5),
+        box_rect.shrink(0.5f32),
+        Rounding::same(4.5f32),
         Stroke::new(1.0_f32, STROKE),
     );
     if galley.size().y > 17.0 {
@@ -3335,7 +3334,7 @@ fn passport_field_row(ui: &mut egui::Ui, label: &str, value: &str) {
             Pos2::new(box_rect.min.x + 8.0, box_rect.center().y),
             Align2::LEFT_CENTER,
             value,
-            egui::FontId::new(12.4, egui::FontFamily::Name("bold".into())),
+            egui::FontId::new(12.4f32, egui::FontFamily::Name("bold".into())),
             TEXT,
         );
     }
@@ -3357,10 +3356,10 @@ fn smart_mode_switch(ui: &mut egui::Ui, hex_mode: &mut bool, lang: crate::i18n::
         }
     }
     let p = ui.painter();
-    p.rect_filled(outer, Rounding::same(7.0), CONTROL_BG);
+    p.rect_filled(outer, Rounding::same(7.0f32), CONTROL_BG);
     p.rect_stroke(
-        outer.shrink(0.5),
-        Rounding::same(7.0),
+        outer.shrink(0.5f32),
+        Rounding::same(7.0f32),
         Stroke::new(1.0_f32, STROKE),
     );
     let r_human = Rect::from_min_max(
@@ -3372,9 +3371,9 @@ fn smart_mode_switch(ui: &mut egui::Ui, hex_mode: &mut bool, lang: crate::i18n::
         outer.max - Vec2::splat(2.0),
     );
     let active_rect = if *hex_mode { r_hex } else { r_human };
-    p.rect_filled(active_rect, Rounding::same(5.5), ACCENT);
+    p.rect_filled(active_rect, Rounding::same(5.5f32), ACCENT);
 
-    let f = egui::FontId::new(12.0, egui::FontFamily::Name("bold".into()));
+    let f = egui::FontId::new(12.0f32, egui::FontFamily::Name("bold".into()));
     p.text(
         r_human.center(),
         Align2::CENTER_CENTER,
@@ -3410,7 +3409,7 @@ impl App {
             .show(ctx, |ui| {
                 let (r, resp) = ui.allocate_exact_size(screen.size(), Sense::click());
                 ui.painter()
-                    .rect_filled(r, Rounding::same(0.0), Color32::from_black_alpha(96));
+                    .rect_filled(r, Rounding::same(0.0f32), Color32::from_black_alpha(96));
                 if resp.clicked() {
                     close_requested = true;
                 }
@@ -3456,10 +3455,10 @@ impl App {
             .show(ctx, |ui| {
                 egui::Frame::none()
                     .fill(CARD)
-                    .rounding(Rounding::same(16.0))
+                    .rounding(Rounding::same(16.0f32))
                     .stroke(Stroke::new(1.0_f32, STROKE))
                     .shadow(theme::modal_shadow())
-                    .inner_margin(egui::Margin::symmetric(20.0, 18.0))
+                    .inner_margin(egui::Margin::symmetric(20.0f32, 18.0f32))
                     .show(ui, |ui| {
                         let content_w = modal_w - 40.0;
                         ui.set_min_width(content_w);
@@ -3569,8 +3568,8 @@ impl App {
                                     egui::Frame::none()
                                         .fill(h_bg)
                                         .stroke(Stroke::new(1.2_f32, h_bd))
-                                        .rounding(Rounding::same(10.0))
-                                        .inner_margin(egui::Margin::symmetric(10.0, 9.0))
+                                        .rounding(Rounding::same(10.0f32))
+                                        .inner_margin(egui::Margin::symmetric(10.0f32, 9.0f32))
                                         .show(ui, |ui| {
                                             ui.set_width(left_w - 20.0);
                                             ui.vertical_centered(|ui| {
@@ -3686,8 +3685,8 @@ impl App {
                                     egui::Frame::none()
                                         .fill(t_bg)
                                         .stroke(Stroke::new(1.2_f32, t_bd))
-                                        .rounding(Rounding::same(10.0))
-                                        .inner_margin(egui::Margin::symmetric(10.0, 9.0))
+                                        .rounding(Rounding::same(10.0f32))
+                                        .inner_margin(egui::Margin::symmetric(10.0f32, 9.0f32))
                                         .show(ui, |ui| {
                                             ui.set_width(left_w - 20.0);
                                             ui.vertical_centered(|ui| {
@@ -3708,8 +3707,8 @@ impl App {
                                 egui::Frame::none()
                                     .fill(BG)
                                     .stroke(Stroke::new(1.0_f32, STROKE))
-                                    .rounding(Rounding::same(10.0))
-                                    .inner_margin(egui::Margin::symmetric(12.0, 10.0))
+                                    .rounding(Rounding::same(10.0f32))
+                                    .inner_margin(egui::Margin::symmetric(12.0f32, 10.0f32))
                                     .show(ui, |ui| {
                                         ui.set_width((right_w - 24.0).max(200.0));
                                         let letters = if drive.letters.is_empty() {
@@ -3968,8 +3967,8 @@ impl App {
                                 egui::Frame::none()
                                     .fill(v_bg)
                                     .stroke(Stroke::new(1.0_f32, v_bd))
-                                    .rounding(Rounding::same(8.0))
-                                    .inner_margin(egui::Margin::symmetric(12.0, 8.0))
+                                    .rounding(Rounding::same(8.0f32))
+                                    .inner_margin(egui::Margin::symmetric(12.0f32, 8.0f32))
                                     .show(ui, |ui| {
                                         let bw = ui.available_width();
                                         ui.set_min_width(bw);
@@ -4027,7 +4026,7 @@ impl App {
                                 egui::Frame::none()
                                     .fill(CARD)
                                     .stroke(Stroke::new(1.0_f32, STROKE))
-                                    .rounding(Rounding::same(9.0))
+                                    .rounding(Rounding::same(9.0f32))
                                     .show(ui, |ui| {
                                         let tbl_w = ui.available_width();
                                         // Шапка таблицы
@@ -4394,7 +4393,7 @@ fn apply_part_labels(plan: &mut PartitionPlan, labels: &[String]) {
 
 /// Метка сборки: видна в заголовке окна, чтобы всегда точно знать,
 /// какая версия программы запущена (R30).
-pub const BUILD_TAG: &str = "1.1.3";
+pub const BUILD_TAG: &str = "1.1.4";
 
 /// Точка входа GUI.
 pub fn run() -> anyhow::Result<()> {
@@ -4674,6 +4673,8 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
 
 #[cfg(test)]
 mod tests {
+    #[allow(unused_imports)]
+    use crate::planner::PlannedPartition;
     use super::*;
     use crate::scanner::ScanAction;
 

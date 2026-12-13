@@ -90,11 +90,10 @@ pub fn init_fonts(ctx: &egui::Context) {
     let inter_bold = include_bytes!("../../assets/Inter-SemiBold.ttf");
     fonts
         .font_data
-        .insert("inter".into(), egui::FontData::from_owned(inter.to_vec()).into());
-    fonts.font_data.insert(
-        "inter_bold".into(),
-        egui::FontData::from_owned(inter_bold.to_vec()).into(),
-    );
+        .insert("inter".into(), egui::FontData::from_owned(inter.to_vec()));
+    fonts
+        .font_data
+        .insert("inter_bold".into(), egui::FontData::from_owned(inter_bold.to_vec()));
     for family in [FontFamily::Proportional, FontFamily::Monospace] {
         fonts
             .families
@@ -109,15 +108,17 @@ pub fn init_fonts(ctx: &egui::Context) {
     }
 
     ctx.set_fonts(fonts);
-    let mut s = egui::Style::default();
-    s.text_styles = [
-        (TextStyle::Small, FontId::new(12.5, FontFamily::Proportional)),
-        (TextStyle::Body, FontId::new(14.0, FontFamily::Proportional)),
-        (TextStyle::Button, FontId::new(14.0, FontFamily::Name("bold".into()))),
-        (TextStyle::Heading, FontId::new(20.0, FontFamily::Name("bold".into()))),
-        (TextStyle::Monospace, FontId::new(13.0, FontFamily::Monospace)),
-    ]
-    .into();
+    let mut s = egui::Style {
+        text_styles: [
+            (TextStyle::Small, FontId::new(12.5f32, FontFamily::Proportional)),
+            (TextStyle::Body, FontId::new(14.0f32, FontFamily::Proportional)),
+            (TextStyle::Button, FontId::new(14.0f32, FontFamily::Name("bold".into()))),
+            (TextStyle::Heading, FontId::new(20.0f32, FontFamily::Name("bold".into()))),
+            (TextStyle::Monospace, FontId::new(13.0f32, FontFamily::Monospace)),
+        ]
+        .into(),
+        ..egui::Style::default()
+    };
     s.spacing.item_spacing = egui::vec2(12.0, 10.0);
     s.spacing.button_padding = egui::vec2(18.0, 10.0);
     s.spacing.slider_width = 190.0;
@@ -133,42 +134,42 @@ pub fn style() -> egui::Visuals {
     v.window_fill = CARD;
     v.extreme_bg_color = INPUT;
     v.faint_bg_color = PANEL;
-    v.window_rounding = egui::Rounding::same(16.0);
-    v.window_stroke = Stroke::new(1.0, STROKE);
+    v.window_rounding = egui::Rounding::same(16.0f32);
+    v.window_stroke = Stroke::new(1.0f32, STROKE);
     v.window_highlight_topmost = false;
 
     let w = &mut v.widgets;
     w.noninteractive.bg_fill = CARD;
     w.noninteractive.weak_bg_fill = PANEL;
-    w.noninteractive.bg_stroke = Stroke::new(1.0, STROKE);
-    w.noninteractive.fg_stroke = Stroke::new(1.0, TEXT);
-    w.noninteractive.rounding = egui::Rounding::same(8.0);
+    w.noninteractive.bg_stroke = Stroke::new(1.0f32, STROKE);
+    w.noninteractive.fg_stroke = Stroke::new(1.0f32, TEXT);
+    w.noninteractive.rounding = egui::Rounding::same(8.0f32);
 
     // Дорожки слайдеров и чекбоксы рисуют `inactive.bg_fill` — он обязан отличаться от CARD (#fff)!
     // Радиус 6 делает чекбокс аккуратным квадратом со скруглением (не путается с круглой радио-меткой).
     w.inactive.bg_fill = CONTROL_BG;
     w.inactive.weak_bg_fill = PANEL;
-    w.inactive.bg_stroke = Stroke::new(1.0, STROKE_STRONG);
-    w.inactive.fg_stroke = Stroke::new(1.5, TEXT);
-    w.inactive.rounding = egui::Rounding::same(6.0);
+    w.inactive.bg_stroke = Stroke::new(1.0f32, STROKE_STRONG);
+    w.inactive.fg_stroke = Stroke::new(1.5f32, TEXT);
+    w.inactive.rounding = egui::Rounding::same(6.0f32);
 
     w.hovered.bg_fill = Color32::from_rgb(0xdc, 0xe7, 0xfb);
     w.hovered.weak_bg_fill = Color32::from_rgb(0xe9, 0xf0, 0xfd);
-    w.hovered.bg_stroke = Stroke::new(1.5, ACCENT);
-    w.hovered.fg_stroke = Stroke::new(1.5, ACCENT);
-    w.hovered.rounding = egui::Rounding::same(6.0);
+    w.hovered.bg_stroke = Stroke::new(1.5f32, ACCENT);
+    w.hovered.fg_stroke = Stroke::new(1.5f32, ACCENT);
+    w.hovered.rounding = egui::Rounding::same(6.0f32);
 
     w.active.bg_fill = ACCENT_DARK;
     w.active.weak_bg_fill = ACCENT_DARK;
-    w.active.bg_stroke = Stroke::new(1.5, ACCENT_PRESS);
-    w.active.fg_stroke = Stroke::new(2.0, ACCENT_PRESS);
-    w.active.rounding = egui::Rounding::same(6.0);
+    w.active.bg_stroke = Stroke::new(1.5f32, ACCENT_PRESS);
+    w.active.fg_stroke = Stroke::new(2.0f32, ACCENT_PRESS);
+    w.active.rounding = egui::Rounding::same(6.0f32);
 
     w.open.bg_fill = ACCENT_DARK;
     w.open.weak_bg_fill = ACCENT_DARK;
-    w.open.bg_stroke = Stroke::new(1.0, ACCENT);
-    w.open.fg_stroke = Stroke::new(1.5, TEXT);
-    w.open.rounding = egui::Rounding::same(6.0);
+    w.open.bg_stroke = Stroke::new(1.0f32, ACCENT);
+    w.open.fg_stroke = Stroke::new(1.5f32, TEXT);
+    w.open.rounding = egui::Rounding::same(6.0f32);
 
     v.selection.bg_fill = ACCENT;
     v.selection.stroke = Stroke::new(1.5f32, Color32::WHITE);
